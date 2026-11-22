@@ -56,7 +56,7 @@ CAL_HB    = 44      ; frame.s (HOSTBUF): the time of the engine's own commit tes
 CAL_BLD   = 226     ; strip.s (HOSTBUF): the time of the pattern's set-up, cut
 
 ; ---- the playfield bank (PF=1, port/pf) ----
-CAL_PFB   = 584       ; raster.s: what the playfield's strip build no longer takes: its slot between the writes on
+CAL_PFB   = 592       ; raster.s: what the playfield's strip build no longer takes: its slot between the writes on
                       ; lines 9 and 19 is CAL_TB + CAL_PFB cycles (not used here: the bank's pf_hb gives the time)
 CAL_PFREM = 40        ; frame.s: frame_tail's delay, in cycles, between the top mode's write (which must come
                       ; before line 0: about 8 us before it at the latest) and the lock read (h 232-424 of line 0)
