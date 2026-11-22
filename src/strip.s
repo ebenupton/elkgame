@@ -331,8 +331,7 @@ bld_cols:
 	; instead of VO.  Here for the gadget A set up above (line k0 of the first row, or
 	; line 0 of the second: the line bits masked off); block B5 decides the same for
 	; every later A row.  C = (cell <> LEAKCELL), so A = <ZB or <VO.  38 cycles in all.
-	.if	.not HOSTBUF		; (hosted buffer: the tails load the host's column buffer, and the host keeps
-					; the buffer's byte bound for &7E07 zero: port/pf/pf.6502 pf_leak)
+	.if	.not HOSTBUF		; (hosted buffer: the tails load the host's column buffer: nothing to redirect)
 	lda	gA+1
 	and	#$F8
 	sta	tmp
@@ -344,8 +343,10 @@ bld_cols:
 	adc	#0
 	sta	tA6+1
 	.endif
+	.if	.not PF			; (the playfield bank lets the leak byte be: it holds the map's byte, or a sprite's)
 	lda	#0			; then the byte itself: colop, the notch and init may write
 	sta	LEAK			;   it, but only below the window or at start-up
+	.endif
 	rts
 
 ; by 8 * parity: the first gadget's offset from gA, then the other's (0: an even first
