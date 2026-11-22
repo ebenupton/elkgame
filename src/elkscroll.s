@@ -47,6 +47,15 @@
 	.include "hw.inc"		; ULA registers, fixed main-RAM addresses
 	.include "macros.inc"		; cycle-exact delays, the cell writers, page assertions
 
+	.if	PF
+	.include "raster.s"		; the frame top, the scanline loop (with the generated window code)
+	.include "init.s"		; (the bootstrap raster sync)
+	.include "strip.s"
+	.include "frame.s"
+	.include "display.s"
+	.include "tables.s"
+	.include "vars.s"
+	.else
 	.include "raster.s"		; the frame top, the scanline loop (with the generated window code)
 	.include "init.s"		; start-up, the first picture, the bootstrap raster sync
 	.include "logic.s"		; the trajectory: script, random walk, keys
@@ -58,3 +67,4 @@
 	.include "tables.s"		; generated and hand-written tables
 	.include "vars.s"		; variables (in the sideways RAM bank)
 	.include "kbd.s"		; the keyboard scan (main RAM)
+	.endif

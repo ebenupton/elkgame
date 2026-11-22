@@ -27,6 +27,7 @@
 ;     single plan vstep prepares;
 ;   - the one-column rule (below), which holds because WIN_C + WIN_W = 72.
 	.segment "VCODE"
+	.if	.not HOSTBUF		; (the demo's trajectory: not hosted with HOSTBUF)
 logic:	dec	segl
 	bne	@keep
 	.if	TRAJ = 0
@@ -212,3 +213,5 @@ rnd:	ldx	#8
 	lda	lfsr
 	rts
 
+
+	.endif

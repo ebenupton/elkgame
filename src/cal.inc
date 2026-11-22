@@ -21,6 +21,13 @@ CAL_NOC1  = 1200    ; an idle field, in place of the edge rows: four LDELAYs
 CAL_NOC2  = 1200
 CAL_NOC3  = 1200
 CAL_NOC   = 246
+CAL_HOST  = 220     ; hosted: the display end interrupt's entry (the MOS, the host's handler in main
+                    ; RAM) against the demo's poll, taken out of CAL_SPARE
+CAL_HOST2 = 448     ; hosted: more of the same (the host's queue pops), taken out of the idle pad CAL_NOC
+CAL_RT1   = 412     ; RTCSTART: the interrupt's entry -> the top mode's write, between lines 103 and 104
+CAL_RT2   = 64      ; and on to frame_top (its first read late in the line)
+CAL_RPAR  = 1       ; which field's interrupt is the half line later
+CAL_HSLOT = 5006 + (Y0 >= 16) * 960    ; HSLOT: the host's slot, its JSR and RTS included (the notch's stores and the idle pads)
 CAL_SPARE = 676     ; frame.s: the fixed work's spare time, as an LDELAY (at most 1,300)
 
 ; ---- the delay to the next lock (frame_tail): CAL_N64 passes of 64 cycles (two more
@@ -45,3 +52,11 @@ CAL_ENT   = 41      ; the palette line's return (backP) -> the first window line
 CAL_V20   = 23      ; the window's variant 0 (no write): as long as the others, given
                     ; this loop's 1 MHz alignment of their MODE 1 write
 BLD_IDLE  = 28      ; strip.s: pads the real path's column setup to the idle one's
+CAL_HB    = 44      ; frame.s (HOSTBUF): the time of the engine's own commit test and pipeline, cut
+CAL_BLD   = 226     ; strip.s (HOSTBUF): the time of the pattern's set-up, cut
+
+; ---- the playfield bank (PF=1, port/pf) ----
+CAL_PFB   = 584       ; raster.s: what the playfield's strip build no longer takes: its slot between the writes on
+                      ; lines 9 and 19 is CAL_TB + CAL_PFB cycles (not used here: the bank's pf_hb gives the time)
+CAL_PFREM = 40        ; frame.s: frame_tail's delay, in cycles, between the top mode's write (which must come
+                      ; before line 0: about 8 us before it at the latest) and the lock read (h 232-424 of line 0)

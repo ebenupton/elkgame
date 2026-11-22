@@ -40,6 +40,18 @@
 ; with zero (both left by colop).
 
 	.segment "CODE"
+	.if	PF
+; (The playfield bank: the host sets cin0 and cout0, the two cells of the row of the window's first line --
+; in an idle field both one gap cell -- and wy; the row's parity is wy's bit 3.)
+build:	lda	wy
+	clc
+	adc	#1
+	and	#7
+	sta	k0
+	lda	wy
+	and	#8
+	tax				; X = 8 * parity
+	.else
 build:	lda	smode			; the columns and the mask: both paths 51 cycles
 	bne	bld_real
 	lda	mx			; idle: one gap column, mx + WIN_W + 7, for both cells
@@ -62,7 +74,11 @@ bld_real:	lda	sxin			; real: the mask (a block's first column has its
 	lda	PMASK,x
 	sta	pmask
 	DELAY	BLD_IDLE		; (pads this path to the idle one's length)
-bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
+bld_cols:
+	.if	HOSTBUF			; (hosted buffer: the tails load the host's column buffer: no pattern.
+	LDELAY	CAL_BLD			; Its time kept, as a delay)
+	.else
+	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	sta	tmp2			; block (sxin >> 2, its low byte)
 	lda	sxin
 	lsr	tmp2
@@ -72,6 +88,7 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	tax
 	lda	PERM,x
 	sta	permbx
+	.endif
 	; the first window row, grow = wy >> 3: its parity picks the first gadget
 	lda	wy
 	sta	tmp
@@ -117,6 +134,7 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	asl	a
 	asl	a
 	tax				; X = 8 * parity: 0 (A first) or 8 (B first)
+	.endif
 	lda	cin0
 	ora	k0
 	ldy	GOFS,x			; the first gadget
@@ -136,6 +154,9 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	lda	cin0+1
 	adc	#>576
 	stx	tmp2			; (tmp2 = 8 * parity from here on)
+	.if	PF
+	sta	tmp
+	.endif
 	tax
 	lda	WRAPHI,x
 	sta	gA+2,y
@@ -145,10 +166,27 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	sta	gA+6,y
 	lda	cout0+1
 	adc	#>576
+	.if	PF
+	sta	tmp+1
+	.endif
 	tax
 	lda	WRAPHI,x
 	sta	gA+7,y
 	ldx	tmp2
+	.if	PF
+	; (The line blocks work each of these high bytes out in two halves, lines apart, by way of hbA1..hbB2:
+	; a first row entered between a pair's halves would take the second from a stale variable -- so the
+	; first row's variables are set here, as its own blocks would have.)
+	txa
+	lsr	a
+	lsr	a
+	tay				; 2 x parity: hbA1, hbA2 or hbB1, hbB2
+	lda	tmp
+	sta	hbA1,y
+	lda	tmp+1
+	sta	hbA2,y
+	.endif
+	.if	.not HOSTBUF
 	; the colour pairs: this one (block row bq = grow >> 1) and the next (VNX, the
 	; next block row's hash value)
 	lda	grow+1
@@ -208,6 +246,7 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	tay
 	lda	MOD160,y
 	sta	bq
+	.endif
 	; the entry: block index 8 * parity + k0 (BLK*, TAIL*: A0..A7, B0..B7)
 	lda	tmp2
 	ora	k0
@@ -250,6 +289,14 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	lsr	a
 	lsr	a
 	sta	rows			; the window row: line-7 blocks to count down to it
+	.if	PF
+	asl	a			; the parity of that row (8 x: wy's bit 3 is the first row's) ...
+	asl	a
+	asl	a
+	eor	wy
+	and	#8
+	sta	tmp
+	.else
 	clc
 	adc	grow			; that row's map parity ...
 	and	#1
@@ -257,6 +304,7 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	asl	a
 	asl	a
 	sta	tmp
+	.endif
 	pla
 	and	#7			; ... and the line: its block index
 	ora	tmp
@@ -283,6 +331,8 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	; instead of VO.  Here for the gadget A set up above (line k0 of the first row, or
 	; line 0 of the second: the line bits masked off); block B5 decides the same for
 	; every later A row.  C = (cell <> LEAKCELL), so A = <ZB or <VO.  38 cycles in all.
+	.if	.not HOSTBUF		; (hosted buffer: the tails load the host's column buffer, and the host keeps
+					; the buffer's byte bound for &7E07 zero: port/pf/pf.6502 pf_leak)
 	lda	gA+1
 	and	#$F8
 	sta	tmp
@@ -293,6 +343,7 @@ bld_cols:	lda	sxin+1			; the hash's block term: PERM of the entering column's
 	lda	#<(VO-1)
 	adc	#0
 	sta	tA6+1
+	.endif
 	lda	#0			; then the byte itself: colop, the notch and init may write
 	sta	LEAK			;   it, but only below the window or at start-up
 	rts
@@ -304,6 +355,9 @@ GOFS:	.byte	0, gB-gA, 0, 0, 0, 0, 0, 0
 	.byte	gB-gA, 0
 ; by k0 | 8 * parity: keep the computed next pair ($FF) or take this pair (0); only an
 ; A row entered at line 0 (both) or 1 (the even-line byte) takes this pair's
+	.if	HOSTBUF
+	NOCROSS	GOFS, 10
+	.else
 KEEPE:	.byte	0, 0, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF
 TAKEE:	.byte	$FF, $FF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 KEEPO:	.byte	0, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF, $FF
@@ -311,3 +365,4 @@ TAKEO:	.byte	$FF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 ; by k0 | 8 * parity: bq's advance, 1 only for a B row entered at line 7 (bB6 skipped)
 BQADD:	.byte	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1
 	NOCROSS	GOFS, BQADD+16-GOFS
+	.endif

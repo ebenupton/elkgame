@@ -30,6 +30,7 @@
 ; ---- vstep: move wy by dy (0 or +-2 lines) and prepare the step's plan --------------
 ; Variable length.  Also clears gch (the cells drawn this field, for the soak).
 	.segment "VCODE"
+	.if	.not HOSTBUF		; (the demo's vertical step: not hosted with HOSTBUF)
 vstep:	lda	#0
 	sta	gch
 	lda	dy
@@ -90,6 +91,7 @@ vstep:	lda	#0
 	sta	gkind
 	jmp	nprep
 
+	.endif
 ; ---- row_of_tmp: grow <- tmp >> 3, the map row of scanline tmp (also build's) --------
 row_of_tmp:
 	lda	tmp+1
@@ -122,6 +124,7 @@ nnull:	ldx	#4
 ; pattern ANDed with NSPAN (by gkind and the cell's column relative to the span): $FF in
 ; the span's window part, else 0.  Variable length (about 1,300 cycles by its
 ; instructions; it runs before the display-end poll, so the time is not counted).
+	.if	.not HOSTBUF
 nprep:	lda	#20
 	sta	gch
 	lda	gkind			; the span's first column S0 (mod 2560)
@@ -322,8 +325,12 @@ nstore:	ldy	#0			; Y: the cell (0..19), the plan's index
 	bne	@blk
 	.assert	>@blk = >*, error, "nstore's loops must not cross a page"
 	rts
+	.endif
 
 ; ---- ndraw: one class of a row, planned and stored at once (init's first picture) ----
 	.segment "VCODE"
+	.if	.not HOSTBUF
 ndraw:	jsr	nprep
 	jmp	nstore
+
+	.endif

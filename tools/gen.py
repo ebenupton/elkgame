@@ -44,9 +44,20 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import swatch35  # noqa: E402
 
 # ---- geometry ("Screen geometry and memory") ---------------------------------------
-Y0 = 30            # first window scanline (the text-mode band above it is at most 30 lines)
-Y1 = 200           # first scanline below the window (MODE 4 from here to the field's end)
-H = Y1 - Y0        # window height in scanlines: 170
+Y0 = int(os.environ.get('Y0', '30') or '30')   # (Y0 in the environment: 24 with no band, wy a multiple of 8)
+#                    first window scanline (the text-mode band above it is at most 30 lines)
+Y1 = Y0 + int(os.environ.get('WINH', '170') or '170')   # first scanline below the window (MODE 4 from here to
+                   # the field's end); WINH in the environment sets the window's height (170)
+H = Y1 - Y0        # window height in scanlines: 170 by default
+HOSTBUF = os.environ.get('HOSTBUF', '0') == '1'   # (hosted) the strip's entering bytes from the host's column
+                   # buffer HBUF (sideways RAM, this bank: the tails read it in the visible part of the line,
+                   # where main RAM stalls), not the test pattern; the pattern's slices are dropped
+HBUF_COLS = int(os.environ.get('HBUF_COLS', '1'))   # (HOSTBUF) byte columns side by side in the buffer: the host's index is 20 c + row
+HBUF_LIN = int(os.environ.get('HBUF_LIN', '0'))     # (HOSTBUF) 1: the buffer is linear -- a page a column, a byte a line: the tails read
+                   # HBUF0[hrow] (the host patches the page into their loads) and hrow steps every line
+PF = os.environ.get('PF', '0') == '1'   # (the playfield bank, port/pf: the host keeps the ring addresses -- no row or map tables;
+                   # one linear column buffer; no demo tables)
+HBUF_ROWS = 20     # (HOSTBUF) rows of the column buffer: the window's 16 or 17 from the row of its second line, and margin
 WIN_C = 16         # screen character (MODE 1, 0..79) of the window's left edge.  The
                    # longest lead-in (8 us, t = 7 on the real ULA's schedule) must end
                    # before the window, and its last write, the window's mode to &FE07,
@@ -55,7 +66,7 @@ WIN_C = 16         # screen character (MODE 1, 0..79) of the window's left edge.
                    # lands at h 120, character 15, so the window starts at 16 and every
                    # lead-in's last slot is in the left margin (where &7E07, kept zero,
                    # shows black)
-WIN_W = 56         # window width in characters: the widest at character 16.  A 2-column
+WIN_W = int(os.environ.get('WIN_W', '56'))   # window width in characters: the widest at character 16.  A 2-column
                    # step's first entering column is stored a field early, in the next
                    # ring row's first gap cell; with no lead-in the margin shows WIN_C
                    # cells, so WIN_C + WIN_W <= 72 keeps that cell off screen ("Why 56
@@ -446,6 +457,20 @@ def gen_loop2():
         ('B', 6): (['\tldy\tbq', '\tlda\tMOD160+1,y', '\tsta\tbq'],
                    C['ldy'] + C['ldaY'] + C['sta']),    # the next pair's block row
     }
+    if HOSTBUF:                         # (the address slices only: no pattern to prepare.  The tails are 4 cycles
+        # longer, so a high-byte slice (22 cycles) no longer fits with a block's own work: it is split, the part
+        # that reads the live gadget (and finds the carry) where it was, the WRAPHI lookup in a block the pattern
+        # freed, by way of a variable)
+        def hi_p1(P, k, ofs, v):
+            return ([f'\tlda\tg{P}+{ofs}', f'\tcmp\t#$C0+{k}', f'\tlda\tg{P}+{ofs + 1}', '\tadc\t#2', f'\tsta\t{v}'],
+                    C['lda'] + C['cmp#'] + C['lda'] + C['adc#'] + C['sta'])
+        def hi_p2(P, ofs, v):
+            Q = other[P]
+            return ([f'\tldy\t{v}', '\tlda\tWRAPHI,y', f'\tsta\tg{Q}+{ofs + 1}'], C['ldy'] + C['ldaY'] + C['sta'])
+        SLICE = {('A', 1): lo_slice('A', 1, 1), ('A', 2): hi_p1('A', 2, 1, 'hbA1'), ('A', 5): hi_p2('A', 1, 'hbA1'),
+                 ('A', 3): lo_slice('A', 3, 6), ('A', 4): hi_p1('A', 4, 6, 'hbA2'), ('A', 6): hi_p2('A', 6, 'hbA2'),
+                 ('B', 0): lo_slice('B', 0, 1), ('B', 1): hi_p1('B', 1, 1, 'hbB1'), ('B', 3): hi_p2('B', 1, 'hbB1'),
+                 ('B', 2): lo_slice('B', 2, 6), ('B', 4): hi_p1('B', 4, 6, 'hbB2'), ('B', 5): hi_p2('B', 6, 'hbB2')}
     # the byte each tail loads: the next line's (line k+1, or the next row's line 0):
     # VE on even lines, VO on odd, an odd row's line 7 always 0.  After line 7: into a
     # B row, the same block row, VE; into an A row, a new block row, VEN (the A1 slice
@@ -485,11 +510,28 @@ def gen_loop2():
                 L += ['\tdec\trows', f'\tbne\t:+', '\tlda\t#<VX', f'arm{P}1:\tsta\ta:hkA0+1',
                       '\tlda\t#<VJ', f'arm{P}2:\tsta\ta:hkA0+3', '\tjmp\t:++', ':\tDELAY\t14', ':']
                 cyc += 6 + 17
+                if HOSTBUF and not HBUF_LIN:
+                    L.append('\tinc\throw\t\t; (HOSTBUF) the next row of the column buffer')
+                    cyc += C['inc']
+            if HOSTBUF and HBUF_LIN and (P, k) in (('A', 0), ('B', 6)):
+                # (HBUF_LIN) the column buffer is linear: a byte a line, from HBUF0 + 8.  The tails index it by hrow,
+                # which steps 8 a row -- 12 cycles, which only A's block 0 and B's block 6 have to spare: so in an A
+                # row hrow is 8 x the row + 8 throughout, in a B row 8 x the row until block 6; the tails' operands
+                # make up the difference (below).  The host sets hrow for the first row: 8 x its row + 8 (an A row)
+                L += ['\tlda\throw', '\tclc', '\tadc\t#8', '\tsta\throw']
+                cyc += 12
+            if HOSTBUF:                 # (the tail's load is 4 cycles longer: it starts 4 earlier, the blip stays)
+                cyc += 4
             L.append(f'\tDELAY\tBLK_LEN-{cyc}')
-            s_ = src(P, k)
-            L += [f't{P}{k}:\tlda\t{s_}\t\t; the next line\'s entering byte']
-            if s_.startswith('#'):
-                L.append('\tPADN\t2\t\t; (an immediate load: as long as lda abs)')
+            if HOSTBUF:
+                L += [f't{P}{k}:\tldy\throw\t\t; (HOSTBUF) the next line\'s entering byte: the host\'s column buffer',
+                      f'\tlda\tHBUF0+{(9 + k) if (P == "B" and k < 6) else (1 + k)},y' if HBUF_LIN else f'\tlda\tHBUF{(k + 1) % 8},y']
+                if HBUF_LIN: L.append(f'\t.export\tt{P}{k}')
+            else:
+                s_ = src(P, k)
+                L += [f't{P}{k}:\tlda\t{s_}\t\t; the next line\'s entering byte']
+                if s_.startswith('#'):
+                    L.append('\tPADN\t2\t\t; (an immediate load: as long as lda abs)')
             L.append('\tstx\tULA_MODE\t\t; the blip (X: its mode value)')
             L.append(f'\tjmp\tg{P if k < 7 else other[P]}')
             L.append(f'\t.assert\t* - b{P}{k} <= 64, error, "a line block must fit its 64-byte slot"')
@@ -514,6 +556,19 @@ def gen_loop2():
                     ('HKNXT', lambda P, k: f'<{nxt(P, k)}')):
         L.append(f'{name}:\t.byte ' + ','.join(f(P, k) for P, k in idx))
     L.append('\tNOCROSS\tBLKL, 16*9')
+    if HOSTBUF:                         # the column buffer: eight tables by line, a row each; one page
+        L += ['\t.segment "HBUF"', '\t.assert\t<* = 0, error, "HBUF must start a page"']
+        if PF:                          # (one column, a byte a line: 8 bytes, then its 160 lines)
+            L += ['HBUF0:\t.res\t168']
+        elif HBUF_COLS > 1:               # (several columns: a page each, so that the tails' indexed loads never cross one;
+            for k in range(8):          # the host has the rest of each page)
+                n_ = 168 if HBUF_LIN else HBUF_ROWS * HBUF_COLS      # (HBUF_LIN: a page a column: 8 bytes, then its 160 lines)
+                L += [f'HBUF{k}:\t.res\t{n_}'] + ([f'\t.res\t{256 - n_}'] if k < 7 else [])
+        else:
+            L += [f'HBUF{k}:\t.res\t{HBUF_ROWS * HBUF_COLS}' for k in range(8)]
+        L += ['hbA1:\t.res\t1', 'hbA2:\t.res\t1', 'hbB1:\t.res\t1', 'hbB2:\t.res\t1',
+              'hrow:\t.res\t1\t\t; (the row the tails read: the host sets it 0 each field)',
+              '\t.export\tHBUF0, hrow']
     return '\n'.join(L) + '\n'
 
 
@@ -542,11 +597,27 @@ def gen_tables():
     L = [HEADER, '\t.segment "TABLES"']
     # the pattern: hash value -> the block's even- and odd-line bytes, and the same with
     # the block's left (black) pixel column
-    L += table('PERM', PERM)
-    L += table('PE', pe)
-    L += table('PO', po)
-    L += table('PEM', [b & LMASK for b in pe])
-    L += table('POM', [b & LMASK for b in po])
+    if not HOSTBUF:                     # (hosted buffer: the host's pictures, not the pattern's)
+        L += table('PERM', PERM)
+        L += table('PE', pe)
+        L += table('PO', po)
+        L += table('PEM', [b & LMASK for b in pe])
+        L += table('POM', [b & LMASK for b in po])
+    if PF:                              # (the playfield bank: the host hands over ring addresses, so only the wrap)
+        L += table('WRAPHI', [(h - 0x50) & 0xFF if h >= 0x80 else (h + 0x50) & 0xFF if h < 0x30 else h
+                              for h in range(256)])
+        tx, ux = lead_in_index()
+        L.append('VSP_BY_X:\t.byte ' + ','.join(f'<VSP{u}' for u in ux))
+        L.append('VSPH_BY_X:\t.byte ' + ','.join(f'>VSP{u}' for u in ux))
+        L.append('VS2_BY_X:\t.byte ' + ','.join(f'<VS2{u}' for u in ux))
+        L.append('VA_BY_X:\t.byte ' + ','.join(f'${M5 if u < 2 else MW:02X}' for u in ux))
+        L.append('VC_BY_X:\t.byte ' + ','.join(f'${M7 if u else MW:02X}' for u in ux))
+        L.append('CB8_BY_X:\t.byte ' + ','.join(str(8 * (WIN_C - t)) for t in tx))   # the window's first cell less the first fetched one
+        L.append('\tNOCROSS\tVSP_BY_X, CB8_BY_X + 8 - VSP_BY_X')
+        L.append('\t.segment "TABLES3"')
+        L.append('T_BY_X:\t.byte ' + ','.join(str(t) for t in tx))
+        L.append('\tNOCROSS\tT_BY_X, 8')
+        return '\n'.join(L) + '\n', pe, po
     # ring arithmetic: hi byte of an address that may have left &3000-&7FFF -> back in
     L += table('WRAPHI', [(h - 0x50) & 0xFF if h >= 0x80 else (h + 0x50) & 0xFF if h < 0x30 else h
                           for h in range(256)])
@@ -555,7 +626,8 @@ def gen_tables():
     # map coordinates: hi byte mod &0A (2560 = &0A00); block row + 1 mod 160; the hi
     # byte after a step of at most +-255 back into 0..2559
     L += table('MOD2560H', [h % 0x0A for h in range(256)])
-    L += table('MOD160', [h % 160 for h in range(256)])
+    if not HOSTBUF:
+        L += table('MOD160', [h % 160 for h in range(256)])
     L += table('MAPHI', [0 if h == 0x0A else (0x09 if h == 0xFF else h) for h in range(256)])
     # (576 * row) mod &5000 for rows 0..319, lo and hi tables of 320
     r576 = [(ROWB * y) % RING for y in range(320)]

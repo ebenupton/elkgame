@@ -40,7 +40,7 @@ SCRMODE ?= 1
 CA65    ?= ca65
 LD65    ?= ld65
 
-DEFINES := $(foreach v,START_WX START_WY TRAJ SEED MOTION SCHED,$(if $($(v)),-D $(v)=$($(v))))
+DEFINES := $(foreach v,START_WX START_WY TRAJ SEED MOTION SCHED HOSTED RTCSTART HSLOT HOSTBUF PF,$(if $($(v)),-D $(v)=$($(v))))
 
 SRC     := $(wildcard src/*.s src/*.inc)
 EMUBUILD ?= build-emu
@@ -64,16 +64,17 @@ bin: all
 # The generated source (config.inc, gen_tables.s, gen_variants.s, gen_loop2.s) and
 # the soak's pattern model (model.bin), all from one run of gen.py.
 $(GEN)/stamp: tools/gen.py tools/swatch35.py $(BUILD)/defines
-	SCRMODE=$(SCRMODE) $(PYTHON) tools/gen.py $(GEN)
+	SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0) $(PYTHON) tools/gen.py $(GEN)
 	@touch $@
 
 # The sideways RAM image (elk.bin) and, from the same link, the keyboard routine
 # (kbd.bin), the labels (elk.lbl, which test/soak1.sh reads) and the debug file
 # (elk.dbg, which tools/pagecheck.py reads).  ld65 runs in $(BUILD) because
 # cfg/elk.cfg names its two output files without a directory.
-$(BUILD)/elk.bin: $(SRC) $(GEN)/stamp cfg/elk.cfg $(BUILD)/defines Makefile
+CFG     ?= cfg/elk.cfg
+$(BUILD)/elk.bin: $(SRC) $(GEN)/stamp $(CFG) $(BUILD)/defines Makefile
 	$(CA65) -g -I src -I $(GEN) $(DEFINES) -l $(BUILD)/elk.lst -o $(BUILD)/elk.o src/elkscroll.s
-	cd $(BUILD) && $(LD65) -C $(abspath cfg/elk.cfg) -m elk.map -Ln elk.lbl --dbgfile elk.dbg -o /dev/null elk.o
+	cd $(BUILD) && $(LD65) -C $(abspath $(CFG)) -m elk.map -Ln elk.lbl --dbgfile elk.dbg -o /dev/null elk.o
 
 # The program: the loader (src/loader.s) with elk.bin and kbd.bin included, one file
 # loaded and run at &2000.
@@ -87,7 +88,7 @@ $(BUILD)/$(IMG).ssd: $(BUILD)/elkscroll tools/mkimages.py
 # Rebuild when the options change: BUILD/defines is rewritten only when they differ.
 $(BUILD)/defines: FORCE
 	@mkdir -p $(BUILD)
-	@echo '$(DEFINES) SCRMODE=$(SCRMODE)' | cmp -s - $@ || echo '$(DEFINES) SCRMODE=$(SCRMODE)' > $@
+	@echo '$(DEFINES) SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0)' | cmp -s - $@ || echo '$(DEFINES) SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0)' > $@
 FORCE:
 
 # ---- the emulator (emu/README.md) ----------------------------------------------------

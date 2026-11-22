@@ -3,6 +3,9 @@
 ; to main RAM (1 MHz), and the OS's workspace is left alone.  The bank's variables
 ; start as zeros in the image.
 
+	.if	PF
+	.include "pfvars.s"
+	.else
 	.segment "VARS"
 	.align	256
 ; ---- the scanline loop's parameters for the next field (setup_frame, build) ----
@@ -135,3 +138,4 @@ clvt:	.res	5			; per row: store the leaving cell
 	NOCROSS	msel, 2
 	NOCROSS	cin, 5
 	NOCROSS	clvt, 5
+	.endif

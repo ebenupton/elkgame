@@ -28,6 +28,7 @@ DYMAX = 2			; lines a field, at most (one notch class a field)
 	.endif
 	.assert	(START_WY & 1) = 0, error, "START_WY must be even"
 
+	.if	.not PF			; (the playfield bank starts itself: port/pf)
 ; ---- start-up ---------------------------------------------------------------------------
 ; Entered from the loader (through entry, &8000) with A = this bank.  Interrupts stay
 ; off from here on.  Variable length (VCODE), like the first picture.
@@ -35,10 +36,14 @@ DYMAX = 2			; lines a field, at most (one notch class a field)
 
 init:	sei
 	sta	bank
-	sta	kbd_bank
+	.if	.not HOSTED		; (hosted: the host's stack; no keyboard routine, and &0900-&0A02
+	sta	kbd_bank		; are the game's)
+	.endif
 	cld
+	.if	.not HOSTED
 	ldx	#$FF
 	txs
+	.endif
 	lda	#0
 	sta	ULA_IRQEN
 	lda	bank
@@ -52,7 +57,11 @@ init:	sei
 	; clear &2400-&7FFF (the dummy page and the screen ring, the leak byte included)
 	lda	#0
 	tay
+	.if	HOSTED
+	ldx	#$2F			; (the dummy page and the screen)
+	.else
 	ldx	#$24
+	.endif
 @clr:	stx	@cst+2
 @cst:	sta	$2400,y
 	iny
@@ -89,8 +98,10 @@ init:	sei
 	.else
 	sta	autob
 	.endif
+	.if	.not HOSTED
 	sta	KSPC
 	sta	KEYS
+	.endif
 	sta	cnext
 	sta	cnext2
 	sta	smode
@@ -105,7 +116,11 @@ init:	sei
 	sta	segl
 	sta	vdiv
 	sta	svd
+	.if	HOSTED
+	jsr	nnull			; (no picture: the game draws its own; the vertical step's plan idle)
+	.else
 	jsr	first_picture
+	.endif
 	jsr	build			; (which also zeroes the leak byte)
 	jsr	setup_frame
 	jsr	ula_apply
@@ -113,6 +128,7 @@ init:	sei
 
 ; ---- first_picture: the window and its look-ahead rows, drawn at start-up ----------
 	.segment "VCODE"
+	.if	.not HOSTBUF		; (the demo's first picture)
 first_picture:
 	; the first picture: all four notch classes of the 25 rows from top-1, drawn as
 	; rows above the window (pass gkind 0), then, top down, as rows below (gkind 1),
@@ -159,7 +175,9 @@ ffc:	jsr	ndraw
 	lda	#0
 	sta	gch
 	rts
+	.endif
 
+	.endif
 ; ---- bootstrap: find the field and the bottom of the frame ----------------------------
 ; The PAL fields alternate 312 and 313 lines.  Wait for the RTC flag (line 99, at its
 ; start or half way along, by field), then count polls to display end (line 255 in a
@@ -210,6 +228,9 @@ boot_sync:
 	rol	a
 	eor	#1			; 1 if short count: the 313-line field
 	sta	fpar
+	.if	RTCSTART
+	jmp	ula_apply		; (the host turns the RTC interrupt on: frame_irq)
+	.endif
 	; to the next field's line 0: (312 + F - 255) lines from display end
 	DELAY	208			; past line 256 before the top mode goes in
 	lda	topmode

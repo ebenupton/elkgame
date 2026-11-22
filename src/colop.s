@@ -34,6 +34,7 @@
 ;                            cell's class as the row below's gap cell (sxout + 72: class
 ;                            ^ 2) is due below; left: top-1, bot+1 if due below, top-2
 ;                            if (sxout - 72)'s class (^ 2) is due above
+	.if	.not HOSTBUF		; (hosted buffer: the host's commits; no edge rows of the engine's)
 	.segment "CODE"
 colop:	lda	cen			; ctbe: rows top and bot's flag in cin and clvt
 	sta	ctbe
@@ -445,3 +446,5 @@ co_first:
 	sty	pout+1
 	rts
 
+
+	.endif

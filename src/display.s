@@ -10,7 +10,49 @@
 ; always three rows above the window's first (f band rows and 3 - f MODE 4 rows: 10f +
 ; 8 (3 - f) + (wy & 7) = Y0 = 30), each 320 bytes (40 columns), so the screen start is
 ; the window's first row less 960.
+	.if	Y0 < 16
+ABOVE = 320			; one row above the window (Y0 = 8, wy a multiple of 8)
+	.elseif	Y0 < 24
+ABOVE = 640			; two rows above the window (Y0 = 16, wy a multiple of 8)
+	.else
+ABOVE = 960
+	.endif
 	.segment "CODE"
+	.if	PF
+; (The playfield bank: the host keeps pa0, the ring address of the window's first cell; the first fetched
+; cell is 8 (WIN_C - t) bytes before it, round the ring.)
+setup_frame:
+	lda	wx
+	and	#7
+	tax
+	lda	T_BY_X,x
+	sta	tv
+	lda	pa0
+	sec
+	sbc	CB8_BY_X,x
+	sta	tmp
+	lda	pa0+1
+	sbc	#0
+	tay
+	lda	WRAPHI,y
+	sta	tmp+1
+	lda	#Y0
+	sec
+	sbc	wy
+	and	#7
+	lsr	a
+	tax
+	lda	TOPMODE,x
+	sta	topmode
+	lda	TOP2,x
+	sta	ftop+1
+	lda	W9TAB,x
+	sta	fw9+1
+	lda	W19TAB,x
+	sta	fw19+1
+	lda	tmp
+	ldy	tmp+1
+	.else
 setup_frame:
 	; t = (WIN_C - wx) & 7: the lead-in
 	lda	wx
@@ -69,12 +111,13 @@ setup_frame:
 	ror	a
 	sta	tmp			; low; tmp+1 = high (0 or 1)
 	jsr	rowaddr			; A:Y = &3000 + (576 row + cb8) mod &5000 (Y high)
+	.endif
 	; the screen start = that - 960 (>= &2C40: no wrap, and above &0800)
 	sec
-	sbc	#<960
+	sbc	#<(ABOVE + RTCSTART * 4160)	; (RTCSTART: and the thirteen MODE 4 rows of lines 0-103)
 	sta	tmp
 	tya
-	sbc	#>960
+	sbc	#>(ABOVE + RTCSTART * 4160)
 	sta	tmp+1
 	; &FE02 = (start >> 1) & &E0, &FE03 = (start >> 9) & &3F
 	lsr	a
@@ -106,6 +149,7 @@ setup_frame:
 	sta	vcB+1
 	rts
 
+	.if	.not PF
 ; ---- rowaddr: A:Y <- &3000 + (576 * row + cb8) mod &5000 (Y high, ra low), row in
 ; tmp (low), tmp+1 (0 or 1).  Keeps X.  Both paths take the same time.
 rowaddr:
@@ -131,6 +175,7 @@ rowaddr:
 	lda	ra
 	rts
 
+	.endif
 ; ---- ula_apply: the screen start and line 0's mode, for the next field ---------------
 ; Its three writes fall on line 311, below the displayed lines, so they take no video
 ; slot and the new screen start applies from the next field's line 0.
@@ -139,10 +184,19 @@ ula_apply:
 	sta	ULA_SA_L
 	lda	fe03v
 	sta	ULA_SA_H
+	.if	RTCSTART
+	lda	#M4			; (lines 0-103; frame_irq writes the top mode)
+	.else
 	lda	topmode
+	.endif
 	sta	ULA_MODE
+	.if	PF
+	jmp	frame_tail		; (the playfield bank: frame_irq's last step; its start-up writes these itself)
+	.else
 	rts
+	.endif
 
+	.if	.not PF
 ; ---- addrow: A:Y <- &3000 + (576 yt + ra) mod &5000 (Y high), yt 0..319 (yt, yt_hi),
 ; ra < &5000.  Both paths take the same time and neither touches main RAM (no stack
 ; use): a 1 MHz access's length depends on its cycle's phase, which would differ
@@ -169,4 +223,4 @@ addrow:
 	tay
 	lda	art
 	rts
-
+	.endif

@@ -16,7 +16,16 @@ dret:	jmp	$0000			; patched by LDELAY: back to the caller
 
 ; ---------------------------------------------------------------------------------------
 	.segment "ENTRY"
+	.if	PF
+entry:					; the playfield bank's entries (port/pf/mkpf.py puts the bank's routines in the jumps)
+pfv_init:	jmp	$FFFF
+pfv_frame:	jmp	$FFFF
+pfv_seekx:	jmp	$FFFF
+pfv_seeky:	jmp	$FFFF
+pfv_link:	jmp	$FFFF
+	.else
 entry:	jmp	init			; &8000, from the loader, with A = this bank's number
+	.endif
 
 ; ---- the frame top ---------------------------------------------------------------------
 ; The lock is one stalled read.  Line 0 is MODE 1, or MODE 3 when there is a band
@@ -71,31 +80,68 @@ frame_top:
 	lda	SYNCB			; the lock: issued inside line 0's fetches, stalls until S
 ftop:	lda	#M4			; patched (setup_frame): M4, or M6 in a band
 	sta	ULA_MODE		; line 0, S + 3 us: uncontended from here
+	.if	Y0 < 16			; (one row above the window, no band: the strip build is done
+fw9:	lda	#M4			; below the window, frame.s; the two writes change nothing)
+	sta	ULA_MODE
+fw19:	lda	#M4
+	sta	ULA_MODE
+	.if	HSLOT			; (the host's second slot: CAL_HTOP cycles, its JSR and RTS included)
+htop_j:	jsr	htop_idle
+	.else
+	LDELAY	CAL_TA + CAL_TB + CAL_TC + 954 - (30 - Y0) * 128
+	.endif
+	.elseif	Y0 < 24			; (two rows above the window, no band: the two writes change
+fw9:	lda	#M4			; nothing, and the free time is one delay)
+	sta	ULA_MODE
+	jsr	build
+fw19:	lda	#M4
+	sta	ULA_MODE
+	LDELAY	CAL_TA + CAL_TB + CAL_TC - (30 - Y0) * 128
+	.else
+	.if	HSLOT			; (the free time above the window is three slots of the host's,
+hta_j:	jsr	hta_idle		; each exactly its delay's length, JSR and RTS included)
+	.elseif	PF
+pfha_j:	jsr	$FFFF			; (the playfield bank's: CAL_TA cycles, its JSR and RTS included)
+	.else
 	LDELAY	CAL_TA			; (free)
+	.endif
 fw9:	lda	#M4			; patched: M4, or M6 if the band runs on past line 9
 	sta	ULA_MODE		; line 9, S + 17 us
 	jsr	build			; the strip for this field's window (strip.s): 998 cycles
+	.if	HSLOT
+htb_j:	jsr	htb_idle
+	.elseif	PF
+pfhb_j:	jsr	$FFFF			; (CAL_TB + CAL_PFB cycles: with what the playfield's build no longer takes)
+	.else
 	LDELAY	CAL_TB			; (free)
+	.endif
 fw19:	lda	#M4			; patched: M4, or M6 if the band runs on past line 19
 	sta	ULA_MODE		; line 19, S + 17 us
-	LDELAY	CAL_TC			; (free)
+	.if	HSLOT
+htc_j:	jsr	htc_idle
+	.elseif	PF
+pfhc_j:	jsr	$FFFF			; (CAL_TC cycles)
+	.else
+	LDELAY	CAL_TC - (30 - Y0) * 128	; (free; less when the window starts above line 30)
+	.endif
+	.endif
 	ldy	vcv			; Y = the lead-in mode value, for the palette line
 
 ; the palette line (line 29): its two stores are the palette's
 palb:	PADN	7
-	lda	#PAL8
+pal8v:	lda	#PAL8			; (a host may patch the two palette values: pal8v+1, pal9v+1)
 	sta	ULA_PAL8		; S+4
 	lda	#M3
 	nop
 	sta	ULA_MODE		; S+9
-	lda	#PAL9
+pal9v:	lda	#PAL9
 	sta	ULA_PAL9		; S+13
 	nop
 	sty	ULA_MODE		; S+17: the lead-in mode (for f = 3, also the band's end)
 	lda	#MW			; the window's mode (MODE 1, or MODE 2)
 	jmp	(VVECP)			; the lead-in variant, entered at cycle 41 after S
 backP:	ldx	vav			; X = the blip's mode value, through the window
-	DELAY	CAL_ENT
+	DELAY	CAL_ENT - HOSTBUF * 4	; (HOSTBUF: the tails' load is 4 cycles longer)
 wtP:	jmp	tA0			; patched (build): the tail that loads the first window line
 					; (its blip at S - 3 us of line 30)
 
