@@ -29,6 +29,13 @@ else PRE=""; SCH="key COMMA down fields 4 key COMMA up fields 4"; fi
 	soak "$FIELDS" "$B/gen/model.bin" "$B/soak" "$WXA" "$GCA" auditdump "$B/audit.txt" > "$B/soak.txt" 2>&1
 S=$(grep '^soak:' "$B/soak.txt" | tail -1)
 A=$(grep '^audit:' "$B/soak.txt" | tail -1)
+# An elkh built from other sources than this tree's emu/ (an older checkout's) checks
+# for other things: its audit line has no leak byte count.  Say so, rather than
+# report the fields it misjudges.
+case "$A" in
+	audit:*"non-zero leak"*|"") ;;
+	*) A="$A (elkh is not built from this tree's emu/: make emu)" ;;
+esac
 echo "$NAME mode $SCRMODE $MODEL start $WX,$WY seed $SEED traj $TRAJ: ${S:-no result} | ${A:-no audit}"
 case "$S|$A" in
 	*" 0 bad, 0 unlocked, 0 late, 0 pad, 0 blip;"*"| audit: 0 stray main RAM stores, 0 non-zero leak"*) exit 0 ;;

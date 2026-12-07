@@ -145,6 +145,28 @@ lock read lands at h 152–488 of line 0 (the marker status read just before it;
 read itself is 3 µs later), a spread of about 21 µs, inside line 0's fetches (h 0 to
 about 648) with about 12 µs to spare early and 7 µs late.
 
+### Re-run, 7 December 2026
+
+The demos' images are byte-identical from commit 51d78c0 to commit 1eec8e6 (the
+playfield-bank build options, `PF` and the rest, leave them alone). A soak of them
+failed every run, every field unlocked and about a fifth wrong ("1000 fields, 199
+bad, 1000 unlocked, 280 late"). The fault was the harness, not the engine or the
+emulator: `build-emu/elkh` was a link to an elkh built from an older checkout's
+`emu/elkh.cpp`, whose `soak` predates steps 8–10. It took the window's exit to be a
+write of &30 to &FE07 (MODE 6, before step 8; it is now &20, MODE 4, and from step 10
+the same value is also written in line 0, which the soak must skip), so no field
+locked; it expected the leak byte's pixels to show the model, not black; it called
+work ending at line 249 or later late (now 255); and its audit line has no leak byte
+count, which `soak.sh` needs. The same stale elkh fails the same way on the 51d78c0
+build. `soak1.sh` now says so when the audit line has no leak byte count.
+
+With elkh built from this tree's `emu/` (`make emu CLK_ROOT=...`, against the CLK
+fork at commit 0f0a00c3b on `elk-headless`, which has the ULA sound-period and
+40-column fixes):
+- `test/soak.sh` (runs 1–8 × 20,000 fields = 160,000, both modes on both ULA
+  models): all clean; variable work ended by line 223; lock read at h 152–488;
+- `test/soak.sh -r 16 -o 101` (16 new cases × 20,000 fields = 320,000): all clean; variable work ended by line 223; lock read at h 152–488.
+
 ## 5. Running the checks
 
 The checks need the emulator and the Electron's ROMs (`os.rom`, MOS 1.00, and
