@@ -56,6 +56,25 @@ HBUF_COLS = int(os.environ.get('HBUF_COLS', '1'))   # (HOSTBUF) byte columns sid
 HBUF_LIN = int(os.environ.get('HBUF_LIN', '0'))     # (HOSTBUF) 1: the buffer is linear -- a page a column, a byte a line: the tails read
                    # HBUF0[hrow] (the host patches the page into their loads) and hrow steps every line
 PF = os.environ.get('PF', '0') == '1'   # (the playfield bank, port/pf: the host keeps the ring addresses -- no row or map tables;
+WATER = os.environ.get('WATER', '0') == '1'   # (port/pf, wa: the water's palette split.  Y holds hrow through the window (no block
+                   # changes it but A0 and B6, which keep it), so that the host can turn one tail's first instruction, 'ldx vav',
+                   # into 'ldx STEP,y' and its blip's store into a palette store: the waterline's line, exactly.  Each window
+                   # variant writes &FE09 from T9X by X: cyan on that line, the palette's own on every other)
+WBG8 = WATER and os.environ.get('WBG8', '0') == '1'   # (port/pf, section 50 of its plan: the window's background is logical colour 8, so the
+                   # water turns colour 8 blue (and cyan on the surface line), every bit of it in &FE08: the variants write
+                   # &FE09 no more (they read it, as long: no ULA write in a window line's lead-in, so no leak there); the
+                   # u < 2 variants' tag turns colour 8 blue (their immediates); and the sixteen tails are moved out of the
+                   # line blocks into one page at WTAILB, which the host writes (the block jumps to its tail: its delay three
+                   # cycles less), so that the host can patch two of them a field, the surface line's and the next, cheaply)
+WTAILB = int(os.environ.get('WTAILB', '0') or '0', 0) if WBG8 else 0   # (WBG8) the tails' page: tail i (8 x parity + line) at WTAILB + 12 i
+WCYAN = WBG8 and os.environ.get('WCYAN', '0') == '1'   # (port/pf, plan section 61: the surface's cyan at every lead-in.  (1) u = 1 (the FPGA's
+                   # t = 1) makes no blip: its line fetches 79 characters, which the start-of-row latch truncates to 576 bytes on its own
+                   # (the blip is needed at t = 0 only: gen.py's own check_schedules models t = 1 without it), so the tails' store at
+                   # S - 3 us is free for the host's palette writes, as for u >= 2 (VA_BY_X: MW for u = 1).  (2) The u = 0 variant's tag
+                   # (X = M5+1) chooses one of three palette writes by the offset of its branch, which the host writes each field
+                   # (vw0br): colour 8 cyan (vw0pc), blue (vw0pb), or &FE09's red off (vw0pf: the flash's cyan); each as long as the
+                   # tag's single path before (the write in the same 1 MHz slot), the untagged path's every access where it was)
+WPAGE = int(os.environ.get('WPAGE', '0') or '0', 0)   # (WATER) the host's page for T9X (and its step tables): T9X = WPAGE
                    # one linear column buffer; no demo tables)
 HBUF_ROWS = 20     # (HOSTBUF) rows of the column buffer: the window's 16 or 17 from the row of its second line, and margin
 WIN_C = 16         # screen character (MODE 1, 0..79) of the window's left edge.  The
@@ -77,8 +96,12 @@ RING = 0x5000      # the 20K screen ring the ULA wraps (&3000-&7FFF)
 ROWB = 576         # bytes in a ring row: 72 characters
 
 # ---- the ULA's mode register values (&FE07; comms off, LED and motor off) ----------
-M1, M2, M3, M4, M5, M6 = 0x08, 0x10, 0x18, 0x20, 0x28, 0x30
-M7 = 0x38          # mode value 7 (undocumented): fetches like MODE 4 (40 columns).  A
+# SNDBIT=1 (the Exile port's sound, port/build/min/stage/sfx): every mode value carries comms mode 01 (bit 1: sound), so
+# that the many &FE07 writes of a field leave the ULA's square wave on; the divider (&FE06) is the host's: 0 (31.25 kHz,
+# above hearing) for silence.  Default 0: the values as before.
+SNDB = 2 if os.environ.get('SNDBIT', '0') == '1' else 0
+M1, M2, M3, M4, M5, M6 = 0x08 | SNDB, 0x10 | SNDB, 0x18 | SNDB, 0x20 | SNDB, 0x28 | SNDB, 0x30 | SNDB
+M7 = 0x38 | SNDB          # mode value 7 (undocumented): fetches like MODE 4 (40 columns).  A
                    # Synertek ULA wraps it at &8000 to &3000; a Ferranti treats it as
                    # MODE 4 and wraps to &5800, as MODE 4 and 5 do (so on a Ferranti the
                    # row starting at &7FC0 is wrong at t = 7: docs/DESIGN.md)
@@ -365,25 +388,85 @@ def gen_variants():
     gadgets' jump) changes by its low byte only."""
     check_schedules()
 
+    def wvariant(u):
+        # (WATER) the window's variant u with the water's palette work, as long as the plain one.  X is this line's tail's: vav, or
+        # on the waterline's tail the step table's value.  u >= 2 (the blip a no-op MW): X was stored to &FE08 by the tail; &FE09 <-
+        # T9X[X] (cyan on that line, the palette's own on every other).  u < 2 (the blip is MODE 5, X = M5 or M5+1 on the waterline's
+        # tail): on M5+1, &FE08 <- blue (and for u = 0 &FE09 <- cyan; else &FE09 <- the palette's own).  The pads take an I/O store as
+        # 5 cycles and the lookup as 4 (T9X) or 5 (CAL_L{u}: T9X5, whose every index crosses a page), less CAL_W{u} (cal.inc: found by
+        # measurement, the emulator's exit timing)
+        out = [f'VS2{u}:']
+        io = 5
+        tab = f'.ident(.sprintf("T9X%s", .string(CAL_L{u})))' if False else None
+        look = [f'\t.if\tCAL_L{u}', '\tlda\tT9X5,x', '\t.else', '\tlda\tT9X,x', '\t.endif']
+        if WBG8:        # (the water's &FE09 work gone: its stores become reads of &FE09, as long and making no write; u < 2's
+            st9 = '\tbit\tULA_PAL9'   # tag (X = M5+1 on the surface line's tail) turns colour 8 blue: vw0b8, vw1b8 = &B7)
+            b8 = '$B7'
+        else:
+            st9 = '\tsta\tULA_PAL9'
+            b8 = '$E7'
+        if u == 0 and WCYAN:   # (WCYAN) the untagged path: beq not taken and PADN 3 for bne taken and PADN 2: its read of &FE09 at the
+            # same cycle; the tagged paths: beq taken (3 cycles, not bne's 2), lda #, sta: the write a cycle later than before, in the same
+            # 1 MHz slot (cal.inc CAL_WT0: its pad to the jmp (VRET), measured); the host writes vw0br's offset (vw0pc, vw0pb, vw0pf)
+            out += ['\tcpx\t#M5+1', 'vw0br:\tbeq\tvw0pc', '\tPADN\t3', 'vw0n9:\tlda\t#$DF', st9, f'\tPADN\t{2 + io}+CAL_WN0',
+                    f'\tPADN\tCAL_V20-{11 + 2 * io}+CAL_W0', '\tjmp\t(VRET)']
+            for lab, val, reg in (('vw0pc', '$B3', 'ULA_PAL8'), ('vw0pb', b8, 'ULA_PAL8'), ('vw0pf', '$DF', 'ULA_PAL9')):
+                out += [f'{lab}:\tlda\t#{val}', f'\tsta\t{reg}', '\tPADN\tCAL_WT0']
+                if lab != 'vw0pf':
+                    out.append('\tjmp\t(VRET)')
+            out += ['vw0b8 = vw0pb', 'vw0c9 = vw0pf']
+        elif u == 0:      # 23 cycles (CAL_V20), no mode write
+            out += ['\tcpx\t#M5+1', '\tbne\t:+', f'vw0b8:\tlda\t#{b8}', '\tsta\tULA_PAL8', 'vw0c9:\tlda\t#$CF', st9, '\tjmp\t:++',
+                    f':\tPADN\t2', 'vw0n9:\tlda\t#$DF', st9, f'\tPADN\t{2 + io}+CAL_WN0', f':\tPADN\tCAL_V20-{11 + 2 * io}+CAL_W0']
+        elif u == 1:    # 2 before the write, 14 after
+            out += ['\tcpx\t#M5+1', '\tsta\tULA_MODE', '\tbne\t:+', f'vw1b8:\tlda\t#{b8}', '\tsta\tULA_PAL8', '\tjmp\t:++',
+                    f':\tPADN\t{4 + io}+CAL_WN1', f':\tPADN\t{14 - (7 + io)}+CAL_W1']
+        elif u == 2:
+            out += ['\tnop', '\tnop', '\tsta\tULA_MODE'] + look + [st9, f'\tPADN\t{16 - 2 * u - 4 - io}-CAL_L{u}+CAL_W{u}']
+        elif u in (3, 4, 5):
+            out += look + ['\tldx\t#MW', f'\tPADN\t{2 * (u - 3)}-CAL_L{u}', '\tstx\tULA_MODE', st9, f'\tPADN\t{16 - 2 * u - io}+CAL_W{u}']
+        else:           # 6, 7, 8: all before the write
+            out += look + [st9, '\tlda\t#MW', f'\tPADN\t{2 * u - 6 - io}-CAL_L{u}+CAL_W{u}', '\tsta\tULA_MODE', f'\tDELAY\t{16 - 2 * u}']
+        return out + ['\tjmp\t(VRET)']
+
     def variant(part, u, back):
-        out = [f'VS{part}{u}:']
-        if u:
-            out += ['\tnop'] * u + ['\tsta\tULA_MODE', f'\tDELAY\t{2 * (8 - u)}']
-        else:          # (the window's: its stores' 1 MHz alignment differs; cal.inc)
-            out.append('\tDELAY\tCAL_V20' if part == '2' else '\tDELAY\t21')
-        return out + [f'\tjmp\t{back}']
+        if WATER and part == '2':
+            return wvariant(u)
+        return pvariant(part, u, back)
 
     L = [HEADER, '\t.segment "VARIANTS"',
          'VX:', '\tlda\t#$FF', '\tsta\tULA_PAL8', '\tsta\tULA_PAL9', '\tlda\t#M4', '\tsta\tULA_MODE', '\tjmp\twork']
     for u in range(9):
         L += variant('2', u, '(VRET)')
     L.append('\t.assert\t>VX = >*, error, "the window\'s variants and VX must share a page"')
+    if WATER:
+        L.append('\t.export\tvw0b8, vw0c9, vw0n9, vw1b8\t\t; (the host writes its palette\'s values into their immediates)')
+        if WCYAN:
+            L.append('\t.export\tvw0br, vw0pc, vw0pb, vw0pf\t\t; (WCYAN: the host writes vw0br\'s offset, one of the three)')
+        # (the palette line's variants are in the line blocks' slots (gen_loop2), and this segment keeps its old length, 269
+        # bytes, so that nothing after it moves)
+        L += ['\t.assert\t* - VX <= 269, error, "the window\'s variants with the water\'s work: more than the segment held"', '\t.res\tVX + 269 - *']
+        return '\n'.join(L) + '\n'
     for u in range(9):
         L += variant('P', u, 'backP')
     return '\n'.join(L) + '\n'
 
 
+def pvariant(part, u, back):
+    """A plain lead-in variant: u nops and the store to &FE07, padded; the palette line's (back to backP), or the window's
+    without WATER (through VRET)."""
+    out = [f'VS{part}{u}:']
+    if u:
+        out += ['\tnop'] * u + ['\tsta\tULA_MODE', f'\tDELAY\t{2 * (8 - u)}']
+    else:          # (the window's: its stores' 1 MHz alignment differs; cal.inc)
+        out.append('\tDELAY\tCAL_V20' if part == '2' else '\tDELAY\t21')
+    return out + [f'\tjmp\t{back}']
+
+
 # ---- loop 2: the window's two gadgets and sixteen line blocks ("The loop") ----------
+VSP_SLOT = {('A', 0): 0, ('A', 1): 1, ('A', 2): 2, ('A', 3): 3, ('A', 4): 4, ('A', 5): 5, ('A', 6): 6, ('B', 0): 7, ('B', 1): 8}   # (WATER)
+
+
 def gen_loop2():
     """gen_loop2.s.  gA, gB: the line's horizontal-blanking code, A for even map rows,
     B for odd: the two stores (the entering cell's byte, the leaving cell's zero),
@@ -466,6 +549,8 @@ def gen_loop2():
                     C['lda'] + C['cmp#'] + C['lda'] + C['adc#'] + C['sta'])
         def hi_p2(P, ofs, v):
             Q = other[P]
+            if WATER:               # (WATER: by X, so that Y keeps hrow; this block's tail loads X again: ldx vav)
+                return ([f'\tldx\t{v}', '\tlda\tWRAPHI,x', f'\tsta\tg{Q}+{ofs + 1}'], C['ldy'] + C['ldaY'] + C['sta'])
             return ([f'\tldy\t{v}', '\tlda\tWRAPHI,y', f'\tsta\tg{Q}+{ofs + 1}'], C['ldy'] + C['ldaY'] + C['sta'])
         SLICE = {('A', 1): lo_slice('A', 1, 1), ('A', 2): hi_p1('A', 2, 1, 'hbA1'), ('A', 5): hi_p2('A', 1, 'hbA1'),
                  ('A', 3): lo_slice('A', 3, 6), ('A', 4): hi_p1('A', 4, 6, 'hbA2'), ('A', 6): hi_p2('A', 6, 'hbA2'),
@@ -520,11 +605,20 @@ def gen_loop2():
                 # make up the difference (below).  The host sets hrow for the first row: 8 x its row + 8 (an A row)
                 L += ['\tlda\throw', '\tclc', '\tadc\t#8', '\tsta\throw']
                 cyc += 12
+                if WATER:           # (Y follows hrow: the tails no longer load it)
+                    L.append('\ttay')
+                    cyc += 2
             if HOSTBUF:                 # (the tail's load is 4 cycles longer: it starts 4 earlier, the blip stays)
                 cyc += 4
-            L.append(f'\tDELAY\tBLK_LEN-{cyc}')
-            if HOSTBUF:
-                L += [f't{P}{k}:\tldy\throw\t\t; (HOSTBUF) the next line\'s entering byte: the host\'s column buffer',
+            if WTAILB:                  # (WBG8: the tail is the host's, in its page: jumped to, three cycles of the delay)
+                L += [f'\tDELAY\tBLK_LEN-{cyc}-3', f'\tjmp\tTAILB+{12 * (8 * (P == "B") + k)}']
+            else:
+                L.append(f'\tDELAY\tBLK_LEN-{cyc}')
+            if WTAILB:
+                pass
+            elif HOSTBUF:
+                L += ([f't{P}{k}:\tldx\tvav\t\t; (WATER) the blip\'s mode value (Y is hrow throughout; the host may make this \'ldx STEP,y\')']
+                      if WATER else [f't{P}{k}:\tldy\throw\t\t; (HOSTBUF) the next line\'s entering byte: the host\'s column buffer']) + [
                       f'\tlda\tHBUF0+{(9 + k) if (P == "B" and k < 6) else (1 + k)},y' if HBUF_LIN else f'\tlda\tHBUF{(k + 1) % 8},y']
                 if HBUF_LIN: L.append(f'\t.export\tt{P}{k}')
             else:
@@ -532,8 +626,11 @@ def gen_loop2():
                 L += [f't{P}{k}:\tlda\t{s_}\t\t; the next line\'s entering byte']
                 if s_.startswith('#'):
                     L.append('\tPADN\t2\t\t; (an immediate load: as long as lda abs)')
-            L.append('\tstx\tULA_MODE\t\t; the blip (X: its mode value)')
-            L.append(f'\tjmp\tg{P if k < 7 else other[P]}')
+            if not WTAILB:
+                L.append('\tstx\tULA_MODE\t\t; the blip (X: its mode value)')
+                L.append(f'\tjmp\tg{P if k < 7 else other[P]}')
+            if WATER and (P, k) in VSP_SLOT:   # (WATER: a palette-line variant in this slot's spare bytes)
+                L += pvariant('P', VSP_SLOT[(P, k)], 'backP')
             L.append(f'\t.assert\t* - b{P}{k} <= 64, error, "a line block must fit its 64-byte slot"')
     for P in ('A', 'B'):
         L += [f'g{P}:\tsta\ta:DUMMY\t\t; the entering cell <- A (address set per row, stepped per line)',
@@ -543,6 +640,8 @@ def gen_loop2():
               '\tlda\t#MW\t\t; the window\'s mode, for the variant',
               '\tPADN\tPAD_W3', '\tjmp\t(VJ)\t\t; the variant, or VX on the last line']
     L.append('\t.assert\t>VRET = >VJ, error, "VRET and VJ must share a page (the exit patch)"')
+    if WTAILB:                          # (the host writes the tails: tail i = ldx vav : lda HBUF0+o,y : stx ULA_MODE : jmp gA or gB)
+        L.append('\t.export\tgA, gB, vav')
     # tables by block index 8 * parity + line, for build (strip.s): each block, its
     # tail, its hook's two patch points (the immediate, the store's operand), its
     # successor's low byte
@@ -550,7 +649,8 @@ def gen_loop2():
     idx = [(P, k) for P in ('A', 'B') for k in range(8)]
     nxt = lambda P, k: f'b{P}{k + 1}' if k < 7 else f'b{other[P]}0'
     for name, f in (('BLKL', lambda P, k: f'<b{P}{k}'), ('BLKH', lambda P, k: f'>b{P}{k}'),
-                    ('TAILL', lambda P, k: f'<t{P}{k}'), ('TAILH', lambda P, k: f'>t{P}{k}'),
+                    ('TAILL', lambda P, k: f'<(TAILB+{12 * (8 * (P == "B") + k)})' if WTAILB else f'<t{P}{k}'),
+                    ('TAILH', lambda P, k: f'>(TAILB+{12 * (8 * (P == "B") + k)})' if WTAILB else f'>t{P}{k}'),
                     ('HKAL', lambda P, k: f'<(hk{P}{k}+1)'), ('HKAH', lambda P, k: f'>(hk{P}{k}+1)'),
                     ('HKBL', lambda P, k: f'<(hk{P}{k}+3)'), ('HKBH', lambda P, k: f'>(hk{P}{k}+3)'),
                     ('HKNXT', lambda P, k: f'<{nxt(P, k)}')):
@@ -610,7 +710,7 @@ def gen_tables():
         L.append('VSP_BY_X:\t.byte ' + ','.join(f'<VSP{u}' for u in ux))
         L.append('VSPH_BY_X:\t.byte ' + ','.join(f'>VSP{u}' for u in ux))
         L.append('VS2_BY_X:\t.byte ' + ','.join(f'<VS2{u}' for u in ux))
-        L.append('VA_BY_X:\t.byte ' + ','.join(f'${M5 if u < 2 else MW:02X}' for u in ux))
+        L.append('VA_BY_X:\t.byte ' + ','.join(f'${M5 if (u < 1 if WCYAN else u < 2) else MW:02X}' for u in ux))   # (WCYAN: no blip at u = 1)
         L.append('VC_BY_X:\t.byte ' + ','.join(f'${M7 if u else MW:02X}' for u in ux))
         L.append('CB8_BY_X:\t.byte ' + ','.join(str(8 * (WIN_C - t)) for t in tx))   # the window's first cell less the first fetched one
         L.append('\tNOCROSS\tVSP_BY_X, CB8_BY_X + 8 - VSP_BY_X')
@@ -676,6 +776,9 @@ def gen_config():
         f'PAL8 = ${p8:02X}', f'PAL9 = ${p9:02X}',
         *[f'PAL{r} = ${v:02X}' for r, v in zip('ABCDEF', rest)],
         f'SCRMODE = {SCRMODE}', f'M2 = ${M2:02X}', f'MW = ${MW:02X}', f'LMASK = ${LMASK:02X}',
+        *([f'WATER = 1', f'T9X = ${WPAGE:04X}', f'T9X5 = ${WPAGE + 0xF0:04X}'] if WATER else ['WATER = 0']),
+        *([f'WBG8 = 1', f'TAILB = ${WTAILB:04X}'] if WBG8 else []),
+        *(['WCYAN = 1'] if WCYAN else []),
     ]) + '\n'
 
 

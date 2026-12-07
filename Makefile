@@ -64,7 +64,7 @@ bin: all
 # The generated source (config.inc, gen_tables.s, gen_variants.s, gen_loop2.s) and
 # the soak's pattern model (model.bin), all from one run of gen.py.
 $(GEN)/stamp: tools/gen.py tools/swatch35.py $(BUILD)/defines
-	SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0) $(PYTHON) tools/gen.py $(GEN)
+	SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0) SNDBIT=$(SNDBIT) $(PYTHON) tools/gen.py $(GEN)
 	@touch $@
 
 # The sideways RAM image (elk.bin) and, from the same link, the keyboard routine
@@ -88,7 +88,7 @@ $(BUILD)/$(IMG).ssd: $(BUILD)/elkscroll tools/mkimages.py
 # Rebuild when the options change: BUILD/defines is rewritten only when they differ.
 $(BUILD)/defines: FORCE
 	@mkdir -p $(BUILD)
-	@echo '$(DEFINES) SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0)' | cmp -s - $@ || echo '$(DEFINES) SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0)' > $@
+	@echo '$(DEFINES) SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0) SNDBIT=$(SNDBIT) WATER=$(WATER) WPAGE=$(WPAGE) WBG8=$(WBG8) WTAILB=$(WTAILB) WCYAN=$(WCYAN)' | cmp -s - $@ || echo '$(DEFINES) SCRMODE=$(SCRMODE) WINH=$(WINH) Y0=$(Y0) SNDBIT=$(SNDBIT) WATER=$(WATER) WPAGE=$(WPAGE) WBG8=$(WBG8) WTAILB=$(WTAILB) WCYAN=$(WCYAN)' > $@
 FORCE:
 
 # ---- the emulator (emu/README.md) ----------------------------------------------------

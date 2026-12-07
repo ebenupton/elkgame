@@ -107,13 +107,19 @@ pfha_j:	jsr	$FFFF			; (the playfield bank's: CAL_TA cycles, its JSR and RTS incl
 	.endif
 fw9:	lda	#M4			; patched: M4, or M6 if the band runs on past line 9
 	sta	ULA_MODE		; line 9, S + 17 us
+	.if	PF
+; (The playfield bank: the strip build is the bank's to call: within this slot, first -- its pf_hb, or a linked sprite
+; bank's gate -- or already, in the slot below the window, in a field whose window has not moved: the build needs only
+; wy, cin0 and cout0 as the slot below the window leaves them, and may run any time from there to the palette line.
+; The slot is CAL_TB + CAL_PFB cycles and the build's 399, its JSR and RTS included: 1,273.)
+pfhb_j:	jsr	$FFFF
+	.else
 	jsr	build			; the strip for this field's window (strip.s): 998 cycles
 	.if	HSLOT
 htb_j:	jsr	htb_idle
-	.elseif	PF
-pfhb_j:	jsr	$FFFF			; (CAL_TB + CAL_PFB cycles: with what the playfield's build no longer takes)
 	.else
 	LDELAY	CAL_TB			; (free)
+	.endif
 	.endif
 fw19:	lda	#M4			; patched: M4, or M6 if the band runs on past line 19
 	sta	ULA_MODE		; line 19, S + 17 us
@@ -140,9 +146,17 @@ pal9v:	lda	#PAL9
 	sty	ULA_MODE		; S+17: the lead-in mode (for f = 3, also the band's end)
 	lda	#MW			; the window's mode (MODE 1, or MODE 2)
 	jmp	(VVECP)			; the lead-in variant, entered at cycle 41 after S
+	.if	WATER			; (WATER: Y = hrow from here through the window: the tails index by it and do not load it; they load X)
+backP:	ldy	hrow
+	.else
 backP:	ldx	vav			; X = the blip's mode value, through the window
+	.endif
 	DELAY	CAL_ENT - HOSTBUF * 4	; (HOSTBUF: the tails' load is 4 cycles longer)
+	.ifdef	TAILB
+wtP:	jmp	TAILB			; patched (build): the tail that loads the first window line (WBG8: the host's tails' page)
+	.else
 wtP:	jmp	tA0			; patched (build): the tail that loads the first window line
+	.endif
 					; (its blip at S - 3 us of line 30)
 
 ; ---- loop 2: the window ---------------------------------------------------------------

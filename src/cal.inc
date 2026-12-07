@@ -60,3 +60,29 @@ CAL_PFB   = 592       ; raster.s: what the playfield's strip build no longer tak
                       ; lines 9 and 19 is CAL_TB + CAL_PFB cycles (not used here: the bank's pf_hb gives the time)
 CAL_PFREM = 40        ; frame.s: frame_tail's delay, in cycles, between the top mode's write (which must come
                       ; before line 0: about 8 us before it at the latest) and the lock read (h 232-424 of line 0)
+
+; ---- (WATER, wa) the window's variants with the water's palette work (tools/gen.py wvariant): each one's pad corrections, found by
+; measurement (the emulator's exit at 158/8 in every field, pftb's walk over every lead-in).  CAL_W{u}: cycles added to the variant's
+; last pad (CAL_WN{u}: its other way's, u < 2); CAL_L{u}: 1 for the 5-cycle lookup (T9X5) in place of the 4-cycle one (T9X)
+CAL_W0 = -2
+CAL_WN0 = 2
+CAL_W1 = 0
+CAL_WN1 = 0
+CAL_W2 = 0
+CAL_L2 = 0
+CAL_W3 = -1
+CAL_L3 = 0
+CAL_W4 = -1
+CAL_L4 = 0
+CAL_W5 = -1
+CAL_L5 = 0
+CAL_W6 = 0
+CAL_L6 = 1
+CAL_W7 = 0
+CAL_L7 = 0
+CAL_W8 = 0
+CAL_L8 = 0
+; ---- (WCYAN, plan section 61) the u = 0 variant's three tagged paths: the pad after each one's palette store to its jmp (VRET): the
+; old single tagged path's lda #/bit &FE09/jmp (11 cycles at the stretches measured for CAL_W0), the store itself a cycle later in the
+; same 1 MHz slot; checked by measurement (the window's writes after a tag where they were, exit 158/8)
+CAL_WT0 = 11
