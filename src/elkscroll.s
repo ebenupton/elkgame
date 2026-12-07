@@ -13,8 +13,7 @@
 ;
 ;   Horizontal fine scroll (one character: 4 MODE 1 pixels, 2 MODE 2 ones): every
 ;   window scanline starts in a 40-column mode, then switches to the window's mode
-;   (raster.s, the "lead-in": u us, u = t on the FPGA ULA, t + 1 on a real one, 0
-;   when t = 0); the line's address counter falls t characters behind.  The column that enters on a coarse step is drawn into the ring by the
+;   (raster.s, the "lead-in": u = t + 1 us, 0 when t = 0); the line's address counter falls t characters behind.  The column that enters on a coarse step is drawn into the ring by the
 ;   beam-raced "strip" (strip.s, gen_loop2.s): one byte of the entering column and one
 ;   zero of the leaving column on every window line, in that line's horizontal
 ;   blanking.

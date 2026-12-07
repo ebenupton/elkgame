@@ -67,13 +67,12 @@ make run_mode2        # the MODE 2 demo
 These build the demo and run, for example:
 
 ```sh
-build-emu/elkview --rompath roms --realula --ssd build/mode1/elkscroll_mode1.ssd
+build-emu/elkview --rompath roms --ssd build/mode1/elkscroll_mode1.ssd
 ```
 
 | Option | |
 |---|---|
 | `--rompath DIR` | where the ROMs are |
-| `--realula` | the real-ULA switch (see below). The demo boots into the real ULA's lead-in schedule either way; without `--realula`, press comma in the demo to select the FPGA ULA's schedule (full stop selects the real one again) |
 | `--ssd FILE` | quickload from a DFS disc image: the file `!BOOT` runs (or else the first file) is copied to its load address 2.5 s after start, and `CALL` its execution address is typed. No DFS ROM is needed. It replaces `--type` |
 | `--media FILE` | a tape (`.uef`) or disc image to insert, for example with `--type '*RUN\n'` for a tape |
 | `--type TEXT` | text to type 2.5 s after start (`\n` is RETURN) |
@@ -86,12 +85,12 @@ for COLON, and F12 for BREAK. Close the window to quit.
 
 ## elkh
 
-The command line is a script, run left to right. For example, to boot the MODE 1 demo
-on the real-ULA model, start it moving and save field 500's picture, fetch addresses,
+The command line is a script, run left to right. For example, to boot the MODE 1 demo,
+start it moving and save field 500's picture, fetch addresses,
 modes and I/O:
 
 ```sh
-build-emu/elkh --rompath roms realula 1 boot 2.5 load build/mode1/elkscroll 2000 \
+build-emu/elkh --rompath roms boot 2.5 load build/mode1/elkscroll 2000 \
     type 'CALL &2000\n' boot 2 key SPACE down fields 4 key SPACE up \
     fields 500 dump out/f500
 ```
@@ -110,7 +109,6 @@ The commands, in brief (the header of `elkh.cpp` gives their arguments in full):
 | `regs` | the CPU's registers, the field count and the paged slot |
 | `dump PREFIX` | the last complete field: `.ppm`, `.addr`, `.mode`, `.io` |
 | `iolog N FILE` | every &FExx access of N fields: the timing fingerprint |
-| `realula 0\|1` | the ULA model: FPGA (0, the default) or the real-ULA switch (1) |
 | `rowreg old\|new` | the start-of-row register: every bit (old, upstream CLK) or bits 14..6 (new, the default) |
 | `soak N MODEL OUT WXADDR GCHADDR` | N fields, each checked (below) |
 | `audit`, `auditdump FILE` | the store audit (below) |
@@ -150,37 +148,36 @@ non-zero stores to &7E07 on lines 29-199, while the window's mode writes can sho
 and counts sideways RAM stores by address. `auditdump FILE` writes the counts and
 prints its summary line.
 
-`test/soak1.sh` runs one soak under the audit; `test/soak.sh` runs many, both window
-modes and both ULA models (`make test`). `test/fingerprint.sh` records an `iolog`, for
+`test/soak1.sh` runs one soak under the audit; `test/soak.sh` runs many, in both window
+modes (`make test`). `test/fingerprint.sh` records an `iolog`, for
 checking that a change leaves every ULA access where it was.
 
-## The ULA models
+## The ULA
 
-`realula 1` (elkview `--realula`) sets the fork's `Electron::VideoOutput::real_m5_phase`.
-It changes two things together:
+The fork's Electron models the real ULA's timing (the fork's
+`Machines/Acorn/Electron/Video.cpp`):
 
 - **The 40-column address phase.** In MODEs 4-7 the address counter steps in the first
   half of each microsecond, as measured with probe programs on a Ferranti (issue 6)
-  Electron, instead of the second half, as in hoglet's ElectronFpga HDL and JamSoft's
-  model.
+  Electron.
 - **Mode value 7 wraps to &3000.** Mode value 7 (&FE07 bits 3-5 = 7, undocumented)
   displays like MODE 4 but wraps the address at &8000 to &3000. This is the Synertek
   ULA's behaviour. A Ferranti ULA treats mode value 7 as plain MODE 4, wrapping to
-  &5800. With the switch off, the fork wraps mode value 7 to &5800.
+  &5800.
 
-So the switch is not a model of either chip: it combines the Ferranti's phase, which
-has been measured, with the Synertek's wrap, and whether Synertek ULAs share the
-Ferranti's phase has not been measured. In particular it does not reproduce the
-failure on Ferranti ULAs: with the real schedule's 8 µs lead-in, the row whose ring row
-starts at &7FC0 takes its eighth 40-column step across &8000, which a Ferranti sends to
-&5800, so that row is shown wrongly whenever t = 7 on the real schedule. In the emulator the
-switch sends it to &3000 and the row is right. (`docs/DESIGN.md`, "Two ULAs: the
-schedules"; `docs/ULA-NOTES.md`, "Later findings: the real (Ferranti) ULA".)
+So the model is not exactly either chip: it combines the Ferranti's phase, which has
+been measured, with the Synertek's wrap, and whether Synertek ULAs share the Ferranti's
+phase has not been measured. In particular it does not reproduce the failure on
+Ferranti ULAs: with the 8 µs lead-in, the row whose ring row starts at &7FC0 takes its
+eighth 40-column step across &8000, which a Ferranti sends to &5800, so that row is
+shown wrongly whenever t = 7. In the emulator it goes to &3000 and the row is right.
+(`docs/DESIGN.md`, "The lead-in on the real ULA, and mode value 7"; `docs/ULA-NOTES.md`,
+"Later findings: the real (Ferranti) ULA".)
 
 ## The fork
 
 The fork is [ebenupton/CLK, branch `elk-headless`](https://github.com/ebenupton/CLK/tree/elk-headless):
-upstream CLK (at TomHarte/CLK pull request #1880, "Improve deferred queue") plus three
+upstream CLK (at TomHarte/CLK pull request #1880, "Improve deferred queue") plus five
 commits, all in `Machines/Acorn/Electron` apart from a one-line change to
 `Numeric/CubicCurve.hpp`.
 
@@ -195,8 +192,7 @@ commits, all in `Machines/Acorn/Electron` apart from a one-line change to
    - &FC00-&FEFF, and the keyboard (paged into &8000-&BFFF), are accessed at 1 MHz;
    - &FE05 pages on every write, honouring only values with bit 3 set while slot 8-11
      is selected; a keyboard read's high nibble is 0;
-   - the RTC interrupt timed as in the real-chip logic-analyser captures (about 15
-     ticks of 1/16 µs earlier than the FPGA's);
+   - the RTC interrupt timed as in the real-chip logic-analyser captures;
    - under `CLK_HEADLESS`: the machine's and the ULA's internals public, and a capture
      of each field (a pixel per 1/16 µs as 3-bit RGB, the address fetched and the mode
      in force in each 0.5 µs slot, and every &FExx access with its raster position);
@@ -204,14 +200,20 @@ commits, all in `Machines/Acorn/Electron` apart from a one-line change to
      braces.
 2. **A count of &8000-&BFFF bus cycles**, split at a chosen line (`count_from_line`,
    200), for profiling.
-3. **The real-ULA switch, the pad audit and bus hooks:**
-   - `real_m5_phase` (off by default): the Ferranti's 40-column address phase, and mode
-     value 7 wrapping to &3000 (above);
+3. **The real ULA's phase, the pad audit and bus hooks:**
+   - the Ferranti's 40-column address phase, and mode value 7 wrapping to &3000 (above;
+     then a switch, `real_m5_phase`, off by default);
    - the pad audit in the capture: per line, the non-zero bytes fetched in a
      40-column mode in the display, in each half of the line, with the first one's
      position, address and byte;
    - under `CLK_HEADLESS`, hooks: an OS-call trap on opcode fetches at &FFxx, every
      opcode fetch, every main-RAM bus cycle, main-RAM stores and sideways RAM stores.
+4. **The ULA's sound period, and the real phase's 40-column byte:** the square wave
+   toggles every (S + 1) x 16 µs and runs on while sound is gated off; in the real
+   phase the byte shown in a 40-column microsecond's second half is that microsecond's
+   fetch.
+5. **The real ULA only:** the switch removed; the real ULA's phase and mode-7 wrap are
+   the only model.
 
 The fork's own changes are marked "elk-headless" in its comments.
 
@@ -219,11 +221,11 @@ The fork's own changes are marked "elk-headless" in its comments.
 
 - **The leak byte.** On a real ULA a CPU write to a ULA register while the ULA is
   fetching for the display takes that video slot, which shows RAM[&7E00 + the
-  address's low byte] in place of its own byte: for &FE07, RAM[&7E07]. Neither the fork
-  nor the ElectronFpga HDL models this. The demo keeps &7E07 zero, so on hardware the
+  address's low byte] in place of its own byte: for &FE07, RAM[&7E07]. The fork does not
+  model this. The demo keeps &7E07 zero, so on hardware the
   slot is black; the soak expects black wherever the window fetches &7E07, and the
   audit reports any non-zero store to it on lines 29-199.
   (`docs/DESIGN.md`, "The leak byte: what a mid-line ULA write shows".)
-- **The Ferranti ULA's mode value 7.** As above, the real-ULA switch wraps mode value 7
-  to &3000, the Synertek's behaviour, so the Ferranti's failure on the &7FC0 row (lead-in
-  t = 7 on the real schedule) does not appear in the emulator.
+- **The Ferranti ULA's mode value 7.** As above, the fork wraps mode value 7 to &3000,
+  the Synertek's behaviour, so the Ferranti's failure on the &7FC0 row (lead-in t = 7)
+  does not appear in the emulator.

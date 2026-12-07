@@ -78,14 +78,6 @@ KDY:	.repeat	16, k
 	.byte	<(((k >> 3) & 1) - ((k >> 2) & 1))
 	.endrep
 	.endif
-; newly pressed keys (bit 4 comma, bit 5 full stop) -> the lead-in schedule: kept
-; (neither pressed), or set to 0 (comma: the FPGA ULA's) or 8 (full stop: the real ULA's)
-SCHKEEP: .repeat 64, k
-	.byte	<(((k >> 4) & 3) = 0) * $FF
-	.endrep
-SCHSET:	.repeat	64, k
-	.byte	((k >> 5) & 1) * 8
-	.endrep
 	.endif
 	.if	.not HOSTBUF
 ; the random walk's choices (logic, TRAJ = 1)

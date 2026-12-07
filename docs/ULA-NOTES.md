@@ -379,7 +379,7 @@ From SWRAM, `STA &FE07` takes 5 or 6 CPU cycles: three 2 MHz fetches, then a 2- 
 - **Wrap hazard:** if &8000 is crossed during a line's MODE 5 part, the wrap goes to &5800 (§8). Avoid row starts (and line-0 starts, see 11.2) within 8t bytes below &8000, or keep the playfield from crossing &8000 inside a MODE 5 lead-in.
   - **Which lines it can hit (../wide):** with 64-byte-aligned rows, only a row starting at &7FC0 has &8000 inside a lead-in, at the step from its character 7 to 8. Lines 1–7 (starting at the row's first character) reach that step only for t = 8. Line 0 of a later row starts 8−t in and takes 8 MODE 5 steps, so it always reaches it — but only that one row's line 0, at most one line a frame. So the 3 µs MODE 1 hole is needed on every t = 8 line and on that one line 0 only; every other line 0 can be unsplit (one write at +8 µs). The hole schedules then end by +11 µs, not +16 (`../wide/gen.py`, checked at every phase S 648..659), and the window can start at character 22. The scroll test's original rule (no MODE 5 step across *any* 8-character boundary, on every line 0) was stricter than needed.
   - (A MODE 6 lead-in, wrapping to &6000, was considered as an alternative alias and not needed; its effect on the 10-line row count was not checked.)
-  - **[later finding]** The engine's lead-in is in mode value 7, not MODE 5, on the understanding (from pastraiser.com) that mode value 7 wraps to &3000, which keeps the &7FC0 row right with the real schedule's 8 µs lead-in. That holds on a Synertek ULA. A Ferranti ULA wraps mode value 7 to &5800, like MODE 5, so on a Ferranti the hazard described here remains: the row starting at &7FC0 is wrong whenever t = 7 on the real schedule (15.2). The engine does not avoid it yet.
+  - **[later finding]** The engine's lead-in is in mode value 7, not MODE 5, on the understanding (from pastraiser.com) that mode value 7 wraps to &3000, which keeps the &7FC0 row right with the 8 µs lead-in. That holds on a Synertek ULA. A Ferranti ULA wraps mode value 7 to &5800, like MODE 5, so on a Ferranti the hazard described here remains: the row starting at &7FC0 is wrong whenever t = 7 (15.2). The engine does not avoid it yet.
 
 ### 11.2 Row stride 576 / start-of-row register A14..A6 — **row stride confirmed; "all lines of a row align" refuted for line 0**
 
@@ -683,15 +683,16 @@ Synertek, and each finding says which it was seen on.
   logic-analyser captures (sections 1–3: sync, display end, RTC, field alternation)
   found the two makers within 1–2 ticks of each other, but they do not show the
   address phase.
-- **The engine** carries both schedules and switches between them at run time: full
-  stop for the real ULA's (the default), comma for the FPGA's (DESIGN.md, "The window
-  loop and the lead-in").
-- **The emulator.** The CLK fork models the real chip's phase when
-  `Electron::VideoOutput::real_m5_phase` is set (elkh `realula 1`, elkview
-  `--realula`). It reproduced probes 6, 7 and 8 as photographed.
+- **The engine** uses the real chip's timing only (DESIGN.md, "The lead-in on the real
+  ULA, and mode value 7"). Until 7 December 2026 it also carried a schedule for the
+  FPGA's phase, selected at run time; that was removed, and a replacement ULA that
+  differs from the real chip here is to be brought into line with it.
+- **The emulator.** The CLK fork models the real chip's phase (until 7 December 2026
+  as a switch, `real_m5_phase`; now the only model). It reproduced probes 6, 7 and 8
+  as photographed.
 - **It may bear on 15.4.** The probes' "real chip steps in the first half" was read
   from where a mode write's switch showed. A write that takes its own video slot
-  (15.4) would show one character differently. The engine's schedules work either way.
+  (15.4) would show one character differently. The engine's lead-in works either way.
 
 ### 15.2 Mode value 7: Synertek and Ferranti differ
 
@@ -703,21 +704,21 @@ Synertek, and each finding says which it was seen on.
   the engine first took it.
 - **Ferranti ULAs** treat it as plain MODE 4, which wraps at &8000 to **&5800**. The
   FPGA's decode (section 7, L836–890) does the same.
-- **Why it matters.** The engine's lead-in is in mode value 7. With the real
-  schedule's 8 µs lead-in (t = 7, the MODE 1 write at 8 µs), a line takes eight
+- **Why it matters.** The engine's lead-in is in mode value 7. With the 8 µs
+  lead-in (t = 7, the MODE 1 write at 8 µs), a line takes eight
   40-column steps from its row start. Rows start on 64-byte boundaries (the ring rows
   are 576 bytes), so the row that starts at **&7FC0** takes its eighth step across
   &8000 (the hazard of 11.1). On a Synertek the line wraps to &3000 and is right. On a
   Ferranti it wraps to &5800 and that row's lines show the wrong bytes.
 - **The restriction.** On Ferranti ULAs, the window's character row whose ring row
-  starts at &7FC0 is displayed wrongly whenever t = 7 on the real schedule. The engine
+  starts at &7FC0 is displayed wrongly whenever t = 7. The engine
   does not avoid this yet. In the emulator, with a build whose lead-in is MODE 4 (what
   a Ferranti does with mode value 7), it affected about 1.5% of fields on random walks,
   always exactly that one character row (8 lines) at t = 7. A fix would need the
   lead-in not to be in a 40-column mode when it crosses &8000 (for example, a MODE 1
   hole across the step from character 7 to 8 on that row's lines, as 11.1 describes),
   or row starts that avoid &7FC0.
-- **The emulator.** The CLK fork's real-ULA switch models the Ferranti's 40-column
+- **The emulator.** The CLK fork's ULA models the Ferranti's 40-column
   phase (15.1) **and** the Synertek's wrap to &3000 together. It matches neither ULA
   exactly, and it does not reproduce the Ferranti's &7FC0 fault.
 
@@ -791,12 +792,14 @@ Synertek, and each finding says which it was seen on.
 
 ### 15.5 The emulator against each real ULA
 
-| | FPGA HDL | CLK fork, `realula 0` | CLK fork, `realula 1` | Ferranti ULA | Synertek ULA |
-|---|---|---|---|---|---|
-| 40-column address step (15.1) | second half of the µs | second half | first half | first half (issue 6 probes) | not measured |
-| mode value 7 wrap at &8000 (15.2) | &5800 | &5800 | &3000 | &5800 | &3000 |
-| CPU write to a ULA register takes the video slot (15.4) | no | no | no | yes on one machine whose ULA type was not recorded; not known per maker | as Ferranti |
-| sync, display end, RTC, field alternation (sections 1–3) | within 1–2 ticks of the captures, except the RTC, about 14–15 ticks later | as the FPGA, RTC moved (13.7) | as `realula 0` | captured | within 1–2 ticks of the Ferranti |
+| | FPGA HDL | CLK fork | Ferranti ULA | Synertek ULA |
+|---|---|---|---|---|
+| 40-column address step (15.1) | second half of the µs | first half | first half (issue 6 probes) | not measured |
+| mode value 7 wrap at &8000 (15.2) | &5800 | &3000 | &5800 | &3000 |
+| CPU write to a ULA register takes the video slot (15.4) | no | no | yes on one machine whose ULA type was not recorded; not known per maker | as Ferranti |
+| sync, display end, RTC, field alternation (sections 1–3) | within 1–2 ticks of the captures, except the RTC, about 14–15 ticks later | as the FPGA, RTC moved (13.7) | captured | within 1–2 ticks of the Ferranti |
 
-So no emulated model is a Ferranti or a Synertek in every respect: `realula 1` has the
-Ferranti's phase and the Synertek's wrap, and neither model shows the leak.
+So the emulated model is neither a Ferranti nor a Synertek in every respect: it has the
+Ferranti's phase and the Synertek's wrap, and it does not show the leak. (Until
+7 December 2026 the fork could also step the 40-column address in the second half and
+wrap mode value 7 to &5800, the FPGA's way: elkh `realula 0`. That model was removed.)

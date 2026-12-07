@@ -1,14 +1,8 @@
 // elkview: an Acorn Electron in a window (SDL2), on the same Clock Signal core as elkh
 // (machine.hpp), running in real time.
 //
-// Usage: elkview [--rompath DIR] [--realula] [--ssd FILE] [--media FILE] [--type TEXT]
-//                [--record DIR]
+// Usage: elkview [--rompath DIR] [--ssd FILE] [--media FILE] [--type TEXT] [--record DIR]
 //   --rompath  where the ROMs are (os.rom, basic.rom; also DIR/Electron); default "."
-//   --realula  the real-ULA switch (real_m5_phase): the Ferranti's 40-column address
-//              phase together with the Synertek's mode-7 wrap to &3000 (so the Ferranti
-//              &7FC0 row failure is not reproduced; emu/README.md).  The demo boots into
-//              the real ULA's lead-in schedule either way: without --realula, press comma
-//              in the demo to select the FPGA ULA's (full stop selects the real one's)
 //   --ssd      a quickload from a DFS disc image: finds the file that !BOOT runs (the
 //              name after "RUN "), or else the first file other than !BOOT; 2.5 s (host
 //              time) after start, copies it to its load address and types CALL &<execution
@@ -105,9 +99,8 @@ int main(int argc, char **argv) {
 		else if(a == "--type" && i + 1 < argc) text = argv[++i];
 		else if(a == "--record" && i + 1 < argc) record = argv[++i];
 		else if(a == "--ssd" && i + 1 < argc) ssd = argv[++i];
-		else if(a == "--realula") Electron::VideoOutput::real_m5_phase = true;
 		else {
-			std::fprintf(stderr, "usage: elkview --rompath DIR [--realula] [--ssd FILE] [--media FILE] [--type TEXT] [--record DIR]\n");
+			std::fprintf(stderr, "usage: elkview --rompath DIR [--ssd FILE] [--media FILE] [--type TEXT] [--record DIR]\n");
 			return 1;
 		}
 	}
@@ -130,7 +123,7 @@ int main(int argc, char **argv) {
 	}
 
 	if(SDL_Init(SDL_INIT_VIDEO) != 0) { std::fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
-	SDL_Window *win = SDL_CreateWindow(Electron::VideoOutput::real_m5_phase ? "Electron (CLK core, real ULA)" : "Electron (CLK core, FPGA ULA)",
+	SDL_Window *win = SDL_CreateWindow("Electron (CLK core)",
 		SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 768, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
 	SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");

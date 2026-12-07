@@ -23,6 +23,5 @@ wx:	.res	1			; (host) the window's map column: its low three bits are the lead-i
 wy:	.res	1			; (host) its scanline: bits 0-2 the line in the row, bit 3 the row's parity
 pa0:	.res	2			; (host) the ring address of the window's first cell
 fpar:	.res	1			; the field: 1 = the 313-line one
-sched:	.res	1			; the lead-in schedule: 0 the FPGA ULA's, 8 the real ULA's
 tmp:	.res	2
 tmp2:	.res	1

@@ -37,7 +37,7 @@ SYNCB		= $0200		; any main-RAM byte: read while the ULA fetches a 20K-mode
 	.endif
 KBD		= $0900		; the keyboard routine (kbd.s: reading the keyboard pages ROM 8
 				; over the sideways bank, so it must run from main RAM)
-KEYS		= $0A00		; its result: bit 0 left, 1 right, 2 up, 3 down, 4 comma, 5 full stop
+KEYS		= $0A00		; its result: bit 0 left, 1 right, 2 up, 3 down
 KTMP		= $0A01		; (its scratch)
 KSPC		= $0A02		; SPACE: non-zero while held
 ; (The options below came with the playfield bank's changes from an older base.  Only the playfield bank's

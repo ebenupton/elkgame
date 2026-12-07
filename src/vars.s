@@ -65,8 +65,6 @@ autob:	.res	1			; the motion is on (SPACE toggles it)
 kspp:	.res	1			; SPACE last field
 kprv2:	.res	1			; the cursor keys last field
 kpend:	.res	1			; cursor key steps not yet taken
-kprev:	.res	1			; KEYS last field (the schedule keys)
-sched:	.res	1			; the lead-in schedule: 0 the FPGA ULA's, 8 the real ULA's
 
 ; ---- scratch, and the pattern's values for a cell ----
 tmp:	.res	2

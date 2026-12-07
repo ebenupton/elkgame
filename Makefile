@@ -11,10 +11,10 @@
 #   make emu             the emulator harness: build-emu/elkh and build-emu/elkview
 #                        (CLK_ROOT=dir: build against that checkout of the CLK fork)
 #   make test            both demos, then test/soak.sh -n 5000 (8 runs: both window
-#                        modes, both ULA models; needs make emu and the ROMs, README)
+#                        modes; needs make emu and the ROMs, README)
 #   make run_mode1, make run_mode2
-#                        the MODE 1 or MODE 2 demo in elkview on the real ULA model
-#                        (ROMs from ELK_ROMS, default ./roms)
+#                        the MODE 1 or MODE 2 demo in elkview (ROMs from ELK_ROMS,
+#                        default ./roms)
 #   make clean           removes BUILD (the emulator's build, in build-emu, stays)
 #
 # Options for the assembler (each passed to ca65 as -D NAME=VALUE; defaults in
@@ -23,8 +23,6 @@
 #   TRAJ=1               a random walk (seeded by SEED) instead of the demo script
 #   SEED                 the random walk's seed (default &ACE1)
 #   MOTION=1             moving from the start (else SPACE starts and stops it)
-#   SCHED=0              boot into the FPGA ULA's lead-in schedule (default 8: the real
-#                        ULA's; comma and full stop switch between them while running)
 # and one for tools/gen.py, not the assembler:
 #   SCRMODE=2            the MODE 2 window (16 colours, 112 x 170 pixels).  Only make one
 #                        reads it: all and the two image targets set it themselves.
@@ -40,7 +38,7 @@ SCRMODE ?= 1
 CA65    ?= ca65
 LD65    ?= ld65
 
-DEFINES := $(foreach v,START_WX START_WY TRAJ SEED MOTION SCHED HOSTED RTCSTART HSLOT HOSTBUF PF,$(if $($(v)),-D $(v)=$($(v))))
+DEFINES := $(foreach v,START_WX START_WY TRAJ SEED MOTION HOSTED RTCSTART HSLOT HOSTBUF PF,$(if $($(v)),-D $(v)=$($(v))))
 
 SRC     := $(wildcard src/*.s src/*.inc)
 EMUBUILD ?= build-emu
@@ -101,10 +99,10 @@ test: all
 	test/soak.sh -n 5000
 
 run_mode1: elkscroll_mode1
-	$(EMUBUILD)/elkview --rompath $(or $(ELK_ROMS),roms) --realula --ssd $(BUILD)/mode1/elkscroll_mode1.ssd
+	$(EMUBUILD)/elkview --rompath $(or $(ELK_ROMS),roms) --ssd $(BUILD)/mode1/elkscroll_mode1.ssd
 
 run_mode2: elkscroll_mode2
-	$(EMUBUILD)/elkview --rompath $(or $(ELK_ROMS),roms) --realula --ssd $(BUILD)/mode2/elkscroll_mode2.ssd
+	$(EMUBUILD)/elkview --rompath $(or $(ELK_ROMS),roms) --ssd $(BUILD)/mode2/elkscroll_mode2.ssd
 
 clean:
 	rm -rf $(BUILD)

@@ -53,7 +53,7 @@ entry:	jmp	init			; &8000, from the loader, with A = this bank's number
 ; Then the palette line (line 29) and loop 2, the window (lines 30-199).  One iteration
 ; a line, 128 cycles; iteration y runs from the right margin of line y to the lead-in
 ; of line y+1, with these writes (us after S of line y):
-;   -3     the blip: MODE 5 when u <= 1 (the lead-in is 0 or 1 us), else the window's
+;   -3     the blip: MODE 5 when u = 0 (no lead-in), else the window's
 ;          mode (no change); not on the palette line, whose line is a 40-column one
 ;   0..13  two stores: in the window, the entering column's byte just after S and the
 ;          leaving column's zero about 3 us later; on the palette line, the palette
@@ -63,8 +63,8 @@ entry:	jmp	init			; &8000, from the loader, with A = this bank's number
 ;          or the window's mode when there is no lead-in (u = 0)
 ;   +23+u  the window's mode, MODE 1 or MODE 2 (the variant, gen_variants.s; no write
 ;          when u = 0).  It lands at about h 16u - 8 of line y+1, character 2u - 1.
-; u is the lead-in in us: t = (WIN_C - wx) & 7 on the FPGA ULA's schedule, t + 1 (0 when
-; t = 0) on the real ULA's (docs/DESIGN.md, "Two ULAs: the schedules").
+; u is the lead-in in us: t + 1, t = (WIN_C - wx) & 7, or 0 when t = 0 (docs/DESIGN.md,
+; "The lead-in on the real ULA").
 ;
 ; The leak byte: the blip and the variant's write fall inside the fetches, and on a real
 ; ULA each takes its video slot, which shows RAM[&7E07] (LEAK, hw.inc) in place of the
@@ -72,7 +72,7 @@ entry:	jmp	init			; &8000, from the loader, with A = this bank's number
 ; they show black (docs/DESIGN.md, "The leak byte").
 ;
 ; On a Ferranti ULA mode value 7 is plain MODE 4, which wraps at &8000 to &5800, not to
-; &3000: a line with an 8 us lead-in (t = 7 on the real schedule) takes its eighth
+; &3000: a line with an 8 us lead-in (t = 7) takes its eighth
 ; 40-column step across &8000 on the ring row that starts at &7FC0, and that row's
 ; lines show the wrong bytes.  The engine does not avoid this yet.
 	.segment "LOOP"

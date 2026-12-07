@@ -63,11 +63,9 @@ CAL_PFREM = 40        ; frame.s: frame_tail's delay, in cycles, between the top 
 
 ; ---- (WATER, wa) the window's variants with the water's palette work (tools/gen.py wvariant): each one's pad corrections, found by
 ; measurement (the emulator's exit at 158/8 in every field, pftb's walk over every lead-in).  CAL_W{u}: cycles added to the variant's
-; last pad (CAL_WN{u}: its other way's, u < 2); CAL_L{u}: 1 for the 5-cycle lookup (T9X5) in place of the 4-cycle one (T9X)
+; last pad (CAL_WN0: u = 0's other way's; there is no u = 1); CAL_L{u}: 1 for the 5-cycle lookup (T9X5) in place of the 4-cycle one (T9X)
 CAL_W0 = -2
 CAL_WN0 = 2
-CAL_W1 = 0
-CAL_WN1 = 0
 CAL_W2 = 0
 CAL_L2 = 0
 CAL_W3 = -1

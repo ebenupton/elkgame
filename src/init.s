@@ -20,9 +20,6 @@ TRAJ = 0			; 0: the demo script (gen.py SCRIPT); 1: a random walk
 	.ifndef	MOTION
 MOTION = 0			; 1: moving from the start (else SPACE starts and stops it)
 	.endif
-	.ifndef	SCHED
-SCHED = 8			; the lead-in schedule at start: 8 the real ULA's, 0 the FPGA's
-	.endif
 	.ifndef	DYMAX
 DYMAX = 2			; lines a field, at most (one notch class a field)
 	.endif
@@ -84,10 +81,6 @@ init:	sei
 	sta	lfsr+1
 	lda	#0
 	sta	fpar
-	sta	kprev
-	lda	#SCHED			; the lead-in schedule
-	sta	sched
-	lda	#0
 	sta	kprv2
 	sta	kpend
 	sta	kspp

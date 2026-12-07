@@ -216,7 +216,7 @@ by the length of the fixed work at the bottom of the previous field (section 6),
 starts at display end and is the same length on every path to within a few µs.
 
 **The margin.** The soak (`emu/elkh soak`) reports where the lock read lands: across
-16 runs of 20,000 fields, both window modes and both ULA models, at h 152–488 of
+24 runs of 20,000 fields, both window modes, at h 152–488 of
 line 0. That is a spread of about 21 µs, from the 1 MHz access phases of the fixed
 work's main-RAM stores and the display-end poll's loop. The position
 the soak reports is that of the status read (`lda ULA_STAT`) which `frame_tail` makes
@@ -350,7 +350,7 @@ row's parity, so no register counts lines.
 
 | µs after S | write | code |
 |---|---|---|
-| −3 | &FE07 ← X: MODE 5 when u ≤ 1 (the **blip**, 4.2), else MW, which changes nothing | the tail's `stx ULA_MODE`, every window line |
+| −3 | &FE07 ← X: MODE 5 when u = 0 (the **blip**, 4.2), else MW, which changes nothing | the tail's `stx ULA_MODE`, every window line |
 | just after S | the entering cell ← A | the gadget |
 | a few µs later | the leaving cell ← 0 | the gadget |
 | +9 | &FE07 ← MODE 3, inside the line sync (4.2) | the gadget |
@@ -407,9 +407,9 @@ and screen character `WIN_C` then shows map column `wx`. The lead-in's character
 the gap cells before the window, which are zero, so the 40-column part is black.
 
 **u** is the variant number: the MW write lands at S + 23 + u µs of the line before,
-u µs into the line itself (exactly so in the FPGA's aligned phase, S = 656; 4.4). On the FPGA ULA u = t; on the real ULA u = t + 1, except
-that u = 0 when t = 0 (4.3). With u = 0 there is no lead-in: the lead-in mode write is
-MW itself and the variant writes nothing.
+u µs into the line itself (4.4). u = t + 1, except that u = 0 when t = 0 (4.3). With
+u = 0 there is no lead-in: the lead-in mode write is MW itself and the variant writes
+nothing.
 
 **Keeping the rows aligned.** The start-of-row latch takes the counter, truncated to
 64 bytes, at the end of a row's last line. So a line must end with its counter in the
@@ -419,84 +419,50 @@ right 64-byte block: between the row's start + 576 and + 639.
   80 − t characters, 73 to 79 for t = 1–7: 584 to 632 bytes, which the latch truncates
   to 576. With t = 0 the line would fetch all 80, 640 bytes, one 64-byte block too
   many. So the tail's write at S − 3 µs (h ≈ 600, screen character 75, in the right
-  margin) is MODE 5 when u ≤ 1: the last 2–3 µs of the line are fetched at the
-  40-column rate, and the line fetches 77–78 characters. This is the **blip**. It is
-  needed only at t = 0; the code applies it whenever u ≤ 1 (`VA_BY_X`), which is t = 0
-  on either schedule and t = 1 on the FPGA's. When u ≥ 2 the same write stores MW and
-  changes nothing.
+  margin) is MODE 5 when u = 0: the last 2–3 µs of the line are fetched at the
+  40-column rate, and the line fetches 77–78 characters. This is the **blip**
+  (`VA_BY_X`). When u ≥ 2 the same write stores MW and changes nothing.
 - **The row ends and MODE 3.** Lines end at different places, so line 0 of each row
   would start from the untruncated counter left by line 7, not from the latch. A write
-  of MODE 3 (a text mode) at S + 9 µs, inside every line sync, prevents this: in the
-  FPGA model the latch has taken the row's end at the start of the sync, while the
-  line was still a graphics line, and in a text mode line 7 is not a row's last line,
-  so the counter is reloaded from the latch for line 0 like any other line. The lead-in
-  mode write at S + 15 µs, after the sync, makes the line a graphics line again.
-  (`ULA-NOTES.md` sections 4, 5 and 11.2.)
+  of MODE 3 (a text mode) at S + 9 µs, inside every line sync, prevents this: the latch
+  has taken the row's end at the start of the sync, while the line was still a
+  graphics line, and in a text mode line 7 is not a row's last line, so the counter is
+  reloaded from the latch for line 0 like any other line. The lead-in mode write at
+  S + 15 µs, after the sync, makes the line a graphics line again. (`ULA-NOTES.md`
+  sections 4, 5 and 11.2.)
 
-**The check in `gen.py`.** `_sim` steps a line's fetches under a schedule's writes, and
-`sched_ok(t, S)` requires, for the FPGA schedule at phase S:
+### 4.3 The lead-in on the real ULA, and mode value 7
 
-- no 40-column step from character 7 to 8 of the row (`forbid={7}`);
-- the counter at h 640 in the 10th 64-byte block (576 bytes) and, for t ≥ 1, exactly
-  80 − t characters fetched;
-- the counter at the window's right edge (h 576) at character `WIN_C + WIN_W − t`:
-  every window character fetched in MW;
-- for t = 0, the blip after the window's last pixel (h ≥ 580);
-- the MODE 3 write inside the line sync (h 768–832) by at least 8 ticks at each end,
-  and the lead-in mode write at least 4 ticks after the sync;
-- the MW write effective before h 132, 4 ticks into the window's first character.
-
-`check_schedules` asserts every t at every phase in `S_RANGE` (S = 648–659) and is
-run by `gen_variants`, so a schedule that fails stops the build. (The schedules in
-fact pass at S = 648–663: `cd tools; python3 -c 'import gen; gen.check_schedules(True)'`
-prints the map.) The model covers the FPGA schedule only, and models the blip only at
-t = 0.
-
-### 4.3 Two ULAs, two schedules, and mode value 7
-
-hoglet's [ElectronFpga](https://github.com/hoglet67/ElectronFpga) HDL steps the
-40-column address in the second half of each microsecond. Probe programs on a real
-Electron with a Ferranti ULA (issue 6) showed that the real chip steps it half a
-microsecond earlier. A mode write lands between the two, so the real chip's switch
-out of the 40-column mode costs a character fewer, and a lead-in of t characters needs
-the MW write at t + 1 µs. Whether Synertek ULAs step the same way has not been
-measured. The engine carries both schedules and switches at run time:
-
-| | key | `sched` | MW write (variant u) | blip (MODE 5) |
-|---|---|---|---|---|
-| FPGA ULA | comma | 0 | u = t | t = 0, 1 |
-| real ULA (the default, `SCHED=8`) | full stop | 8 | u = t + 1; u = 0 when t = 0 | t = 0 |
+Probe programs on a real Electron with a Ferranti ULA (issue 6) showed that the chip
+steps the 40-column address in the first half of each microsecond. A mode write lands
+after that step, so the switch out of the 40-column mode costs a character fewer than
+it would with the step in the second half, and a lead-in of t characters needs the MW
+write at t + 1 µs: u = t + 1, and u = 0 (no lead-in, the blip) when t = 0. Whether
+Synertek ULAs step the same way has not been measured. (Designs that step in the second
+half, such as an FPGA ULA built from hoglet's ElectronFpga HDL, would need u = t; the
+engine does not support them: they are to be brought into line with the real chip.)
 
 `setup_frame` indexes the lead-in tables (`VSP_BY_X`, `VSPH_BY_X`, `VS2_BY_X`,
-`VA_BY_X`, `VC_BY_X`, from `lead_in_index` in `gen.py`) by `(wx & 7) | sched`. The
-keys are read in the bottom of the frame and take effect the field after.
+`VA_BY_X`, `VC_BY_X`, from `lead_in_index` in `gen.py`) by `wx & 7`. u never takes the
+value 1, so there is no variant 1.
 
-**Why mode value 7.** The lead-in mode, on both schedules, is mode value 7 (&FE07 bits
-3–5 = 7, undocumented), not MODE 4 or 5. With the real schedule's longest lead-in
-(t = 7, the MW write at 8 µs) a line takes eight 40-column steps from its row's start.
-Rows start on 64-byte boundaries, so the one ring row that starts at **&7FC0** takes
-its eighth step from &7FF8 across &8000. A 40-column mode wraps the address there to
-its own base, not to the 20K ring's &3000: MODE 4 and MODE 5 to &5800, MODE 6 to
-&6000. On a **Synertek** ULA (and the "Aberdeen" family) mode value 7 fetches like
-MODE 4 but wraps to **&3000**, so that row is right. On a **Ferranti** ULA mode value 7
-is plain MODE 4 and wraps to &5800, so that row is wrong (section 11). The FPGA
-schedule never takes an eighth step (`gen.py` forbids a step from character 7 to 8),
-so the wrap does not arise there; the FPGA treats mode value 7 as MODE 4.
+**Why mode value 7.** The lead-in mode is mode value 7 (&FE07 bits 3–5 = 7,
+undocumented), not MODE 4 or 5. With the longest lead-in (t = 7, the MW write at
+8 µs) a line takes eight 40-column steps from its row's start. Rows start on 64-byte
+boundaries, so the one ring row that starts at **&7FC0** takes its eighth step from
+&7FF8 across &8000. A 40-column mode wraps the address there to its own base, not to
+the 20K ring's &3000: MODE 4 and MODE 5 to &5800, MODE 6 to &6000. On a **Synertek**
+ULA (and the "Aberdeen" family) mode value 7 fetches like MODE 4 but wraps to
+**&3000**, so that row is right. On a **Ferranti** ULA mode value 7 is plain MODE 4
+and wraps to &5800, so that row is wrong (section 11).
 
 ### 4.4 The CPU/video phase
 
 The CPU's 1 MHz slots and the ULA's pixel counter run from the same clock, but nothing
-fixes their relative phase. That phase decides where S falls (h 656 when the FPGA's
-counters are aligned, h 648 in the emulator, which follows JamSoft's ULA here) and
-therefore where each write lands among the fetches. `gen.py`'s model (`_sim`,
-`sched_ok`) takes S as a parameter: a write `+u` µs after S is first seen by the video
-logic at h 16u + (S − 656) of the next line, MODE 5 steps the address at h ≡ 15
-(mod 16) and MODE 1 at h ≡ 7 (mod 8). It was matched to an nvc simulation of the FPGA
-HDL. Every FPGA schedule works at S = 648–663 in the model.
-
-In the HDL simulation of the engine's 55-wide sibling at all 16 phases, the FPGA
-schedule passed at 14 and the real schedule covered the other two (`VERIFICATION.md`
-section 4). On a real ULA the phase has been seen on only one machine.
+fixes their relative phase. That phase decides where S falls (h 648 in the emulator,
+which follows JamSoft's ULA here) and therefore where each write lands among the
+fetches: a write `+u` µs after S is first seen by the video logic at about h 16u − 8
+of the next line. On a real ULA the phase has been seen on only one machine.
 
 ### 4.5 The leak byte
 
@@ -507,8 +473,8 @@ mode the write sets, instead of its own byte. For the mode register, &FE07, that
 **RAM[&7E07]**. So **&7E07 must hold zero**, or it shows as a coloured mark at every
 such write. Reads apparently do not take a slot: the builds tested on hardware had an
 older window loop that read &FE00 once a line in mid-window, and nothing showed there
-(the current loop makes no read in the window; `ULA-NOTES.md` 15.4). Neither the
-CLK fork nor the FPGA HDL models this.
+(the current loop makes no read in the window; `ULA-NOTES.md` 15.4). The CLK fork
+does not model this.
 
 &7E07 is ordinary screen memory: line 7 of the ring cell at &7E00, which holds map
 data as the window moves. The ULA decodes only A0–A3 in page &FE, so the same write
@@ -520,7 +486,7 @@ could be made to a mirror, &FE17, &FE27 … &FEF7, which by the same rule would 
 - the variant's MW write, at the lead-in's end (+23 + u µs; h ≈ 16u − 8 in the
   emulator's phase), in the left margin, on every window line with u ≥ 1;
 - the tail's write at S − 3 µs (h ≈ 600, screen character 75), in the right margin,
-  on every window line: the blip's MODE 5 when u ≤ 1, otherwise a rewrite of MW.
+  on every window line: the blip's MODE 5 when u = 0, otherwise a rewrite of MW.
 
 All the engine's other register writes are in the horizontal blanking or below the
 display: MODE 3 at +9 µs, the lead-in mode at +15 or +17 µs, the palette line's
@@ -740,7 +706,7 @@ plan and another `nstore`'s time in the fixed work.
 
 ### 5.4 Why 56 characters at 16, and the one-column rule
 
-**The position.** The longest lead-in, 8 µs on the real schedule, must end before the
+**The position.** The longest lead-in, 8 µs, must end before the
 window, and its last write takes a video slot that shows &7E07 (4.5). With the window
 at character 16, that slot (h 120, character 15) is in the margin.
 
@@ -774,8 +740,6 @@ Variable-length work must end before display end, which the ULA flags at line 25
 
 - the field parity (`fpar` alternates) and a write to &FE05 that clears the RTC and
   display-end flags, keeping the bank paged;
-- the schedule keys: comma selects the FPGA schedule (`sched` = 0), full stop the real
-  ULA's (`sched` = 8), on a new press (`SCHKEEP`, `SCHSET`);
 - the keyboard (`kbd.s`, at &0900 in main RAM: reading the keyboard pages ROM 8 over
   the sideways bank);
 - the trajectory (`logic.s`): this field's `dy` and the commit `hnew`;
@@ -808,7 +772,7 @@ From display end, every path is padded to the same length:
 3. **The pipeline moves on:** `cnext` ← `cnext2`, `cnext2` ← `hnew`.
 4. **Spare time** (`CAL_SPARE`, 676 cycles of `LDELAY`): a delay that a game's
    fixed-length work can replace.
-5. **The next field's display parameters:** `setup_frame` (from `wx`, `wy`, `sched`:
+5. **The next field's display parameters:** `setup_frame` (from `wx` and `wy`:
    t, the screen start, the band's modes, the lead-in tables' entries) and `ula_apply`
    (&FE02, &FE03 and line 0's mode, written on line 311).
 6. **`frame_tail`**, a counted delay to the lock read.
@@ -907,9 +871,8 @@ band's writes on lines 9 and 19 and the palette line: if `build` changes length,
 ### 7.2 Retuning after a change to the fixed work
 
 1. **Fingerprint** the old and the new build over the same trajectories:
-   `test/fingerprint.sh OUT WX WY SEED TRAJ MODEL FIELDS` (MODEL `real` or `fpga`;
-   `SCRMODE=2` in the environment for the MODE 2 window). It builds with `MOTION=1`
-   and the model's schedule, so no key press steers it, and records every &FExx access
+   `test/fingerprint.sh OUT WX WY SEED TRAJ FIELDS` (`SCRMODE=2` in the environment
+   for the MODE 2 window). It builds with `MOTION=1`, so no key press steers it, and records every &FExx access
    of every field with its raster position.
 2. **Compare** with `python3 test/fpcompare.py OLD NEW`. For each field it reports the
    picture writes (&FE07–&FE09 from line 0 to the exit), which must be identical; the
@@ -989,7 +952,7 @@ constants and `SCRMODE`.
 | `elkscroll_mode1`, `elkscroll_mode2` | one of them |
 | `make one SCRMODE=1\|2 BUILD=dir` | one demo, in `dir` |
 | `make bin` | both, copied into `bin/` (the prebuilt images in the repository) |
-| `make run_mode1`, `make run_mode2` | build and open in `elkview` with the real-ULA model (`--realula`) |
+| `make run_mode1`, `make run_mode2` | build and open in `elkview` |
 | `make emu` | the emulator harness, `build-emu/elkh` and `build-emu/elkview` |
 | `make test` | `test/soak.sh -n 5000` |
 | `make clean` | removes `BUILD` |
@@ -1006,7 +969,6 @@ The program loads and runs at &2000.
 | `TRAJ` | 0 | 0: the demo script (`gen.py` `SCRIPT`); 1: a random walk |
 | `SEED` | &ACE1 | the random walk's seed |
 | `MOTION` | 0 | 1: moving from the start (otherwise SPACE starts and stops it) |
-| `SCHED` | 8 | the lead-in schedule at start: 8 the real ULA's, 0 the FPGA's |
 | `SCRMODE` | 1 | the window's mode, 1 or 2 (section 9) |
 
 `DYMAX` (2) and `SCR0` (the script segment to start at) are also read by init.s but
@@ -1101,10 +1063,9 @@ would replace or add:
 
 ## 11. Known limitations and open questions
 
-**On a Ferranti ULA, the row at &7FC0 is displayed wrongly at t = 7 on the real
-schedule.** Mode value 7, the lead-in mode, wraps at &8000 to &3000 on a Synertek ULA
+**On a Ferranti ULA, the row at &7FC0 is displayed wrongly at t = 7.** Mode value 7, the lead-in mode, wraps at &8000 to &3000 on a Synertek ULA
 but to &5800 on a Ferranti, where it is plain MODE 4 (4.3). So on the Ferranti a
-line's 40-column lead-in must not cross &8000. With the real schedule's 8 µs lead-in
+line's 40-column lead-in must not cross &8000. With the 8 µs lead-in
 (t = 7, the MW write at 8 µs) a line takes eight 40-column steps from its row's start;
 rows start on 64-byte boundaries, so the ring row that starts at &7FC0 takes its eighth
 step across &8000. On a Synertek ULA that is wrapped to &3000 and the line is right; on
@@ -1115,8 +1076,8 @@ a Ferranti does with mode value 7), it affected about 1.5% of fields on random w
 always exactly that one character row (8 lines), at t = 7. Possible fixes: keep the
 lead-in out of a 40-column mode when it crosses &8000, for example with a MODE 1 hole
 across the step from character 7 to 8 on that row's lines; or row starts that avoid
-&7FC0. The probes that established the real schedule ran on a Ferranti ULA, so this is
-the platform the real schedule was measured on.
+&7FC0. The probes that established the lead-in's timing ran on a Ferranti ULA, so this
+is the platform it was measured on.
 
 **The leak byte** (4.5). &7E07 must hold zero; the engine keeps it so at the cost of one
 black byte in the picture and 38 cycles a field. Not yet tested on hardware: that the
@@ -1136,29 +1097,25 @@ non-zero &7E08 might show on line 200, left of the window. This has not been ana
 or looked for on hardware.
 
 **The emulator** (the CLK fork, `emu/clk`) models neither the leak nor the Ferranti's
-mode value 7. Its real-ULA switch (`Electron::VideoOutput::real_m5_phase`; elkh
-`realula 1`, elkview `--realula`) models the Ferranti's 40-column address phase and the
+mode value 7. Its ULA models the Ferranti's 40-column address phase and the
 Synertek's mode-7 wrap to &3000 together, a combination no real ULA is known to have, so
 it does not reproduce the &7FC0 failure. The soak's model treats the leak byte as black
 wherever the window fetches it, which matches what the engine stores, not what a ULA
 does.
 
 **Untested ULAs and phases.**
-- Synertek ULAs: their 40-column address phase has not been measured, so which schedule
-  they need is unknown. Earlier logic-analyser captures (sync, display end, RTC, field
+- Synertek ULAs: their 40-column address phase has not been measured, so whether they
+  need the same lead-in is unknown. Earlier logic-analyser captures (sync, display end, RTC, field
   alternation) found Ferranti and Synertek within 1–2 ticks of each other
   (`ULA-NOTES.md`).
-- The replacement ULAs (the FPGA, JamSoft, budgie's) have been checked only in models.
-  On an FPGA ULA the CPU/video phase varies from power-up to power-up; between them the
-  two schedules covered every phase in simulation of the 55-wide sibling (4.4).
-- `check_schedules` models only the FPGA schedule, and the blip only at t = 0; the code
-  also blips at t = 1 on the FPGA schedule (4.2). The soak on the FPGA model passes
-  with it.
+- Replacement ULAs (FPGA, JamSoft, budgie's) are not supported where they differ from
+  the real chip (the FPGA's 40-column address phase does: 4.3); such differences are to
+  be fixed in them.
 - On a real ULA the CPU/video phase has been seen on one machine only.
 
 **What has and has not run on hardware.**
 - Probe programs 1–9 ran on an issue 6 Electron with a Ferranti ULA. They established
-  the real ULA's 40-column address phase (the real schedule).
+  the real ULA's 40-column address phase (the lead-in, 4.3).
 - On 21 November 2026 the 57-wide build at character 15 and the 56-wide build at
   character 16, before the leak byte was kept zero, ran on a real Electron whose ULA
   type was not recorded. The picture locked and scrolled; they showed the leak (4.5).

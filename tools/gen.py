@@ -17,9 +17,7 @@ SCRMODE=2 in the environment (the Makefile sets it) generates the MODE 2 window
 (docs/DESIGN.md, "The MODE 2 window").
 
 Everything here is a pure function of the constants below: the build is deterministic.
-check_schedules() runs as the variants are generated and fails the build if a lead-in
-schedule fails at any phase in S_RANGE.  docs/DESIGN.md explains the engine; the
-section titles quoted below are its.
+docs/DESIGN.md explains the engine; the section titles quoted below are its.
 
 The playfield
 -------------
@@ -63,22 +61,19 @@ WATER = os.environ.get('WATER', '0') == '1'   # (port/pf, wa: the water's palett
 WBG8 = WATER and os.environ.get('WBG8', '0') == '1'   # (port/pf, section 50 of its plan: the window's background is logical colour 8, so the
                    # water turns colour 8 blue (and cyan on the surface line), every bit of it in &FE08: the variants write
                    # &FE09 no more (they read it, as long: no ULA write in a window line's lead-in, so no leak there); the
-                   # u < 2 variants' tag turns colour 8 blue (their immediates); and the sixteen tails are moved out of the
+                   # u = 0 variant's tag turns colour 8 blue (its immediate); and the sixteen tails are moved out of the
                    # line blocks into one page at WTAILB, which the host writes (the block jumps to its tail: its delay three
                    # cycles less), so that the host can patch two of them a field, the surface line's and the next, cheaply)
 WTAILB = int(os.environ.get('WTAILB', '0') or '0', 0) if WBG8 else 0   # (WBG8) the tails' page: tail i (8 x parity + line) at WTAILB + 12 i
-WCYAN = WBG8 and os.environ.get('WCYAN', '0') == '1'   # (port/pf, plan section 61: the surface's cyan at every lead-in.  (1) u = 1 (the FPGA's
-                   # t = 1) makes no blip: its line fetches 79 characters, which the start-of-row latch truncates to 576 bytes on its own
-                   # (the blip is needed at t = 0 only: gen.py's own check_schedules models t = 1 without it), so the tails' store at
-                   # S - 3 us is free for the host's palette writes, as for u >= 2 (VA_BY_X: MW for u = 1).  (2) The u = 0 variant's tag
-                   # (X = M5+1) chooses one of three palette writes by the offset of its branch, which the host writes each field
+WCYAN = WBG8 and os.environ.get('WCYAN', '0') == '1'   # (port/pf, plan section 61: the surface's cyan at every lead-in.  The u = 0
+                   # variant's tag (X = M5+1) chooses one of three palette writes by the offset of its branch, which the host writes each field
                    # (vw0br): colour 8 cyan (vw0pc), blue (vw0pb), or &FE09's red off (vw0pf: the flash's cyan); each as long as the
                    # tag's single path before (the write in the same 1 MHz slot), the untagged path's every access where it was)
 WPAGE = int(os.environ.get('WPAGE', '0') or '0', 0)   # (WATER) the host's page for T9X (and its step tables): T9X = WPAGE
                    # one linear column buffer; no demo tables)
 HBUF_ROWS = 20     # (HOSTBUF) rows of the column buffer: the window's 16 or 17 from the row of its second line, and margin
 WIN_C = 16         # screen character (MODE 1, 0..79) of the window's left edge.  The
-                   # longest lead-in (8 us, t = 7 on the real ULA's schedule) must end
+                   # longest lead-in (8 us, t = 7) must end
                    # before the window, and its last write, the window's mode to &FE07,
                    # takes the video slot it lands in: on a real ULA that slot shows
                    # RAM[&7E07], not its own byte ("The leak byte").  At t = 7 the write
@@ -276,96 +271,18 @@ SCRIPT = [
 ]
 assert len(SCRIPT) <= 51                            # 5 bytes a segment, one page
 
-# ---- lead-in schedules and the FPGA phase model ("Horizontal fine scroll: the
-# lead-in") ----------------------------------------------------------------------------
+# ---- the lead-in ("Horizontal fine scroll: the lead-in") --------------------------------
 # Every window line has the same shape.  For t = (WIN_C - wx) & 7:
-#   t = 1..7: a 40-column mode from the blanking (mode value 7 in the program; the
-#             model below steps it as MODE 5), the window's mode at t us: the line's
-#             address counter falls t characters behind and the line fetches 80 - t;
-#   t = 0:    the window's mode throughout, and MODE 5 for the last 2-3 us of the line,
-#             in the right margin (the "blip"): the line fetches 77-78, not 80, so that
-#             the start-of-row register (A14..A6) still advances by 576, not 640;
+#   t = 1..7: a 40-column mode from the blanking (mode value 7), the window's mode at
+#             u = t + 1 us: the line's address counter falls t characters behind and the
+#             line fetches 80 - t (the real ULA's 40-column address steps in the first
+#             half of each microsecond, so the switch out of it costs a microsecond more);
+#   t = 0:    u = 0: the window's mode throughout, and MODE 5 for the last 2-3 us of the
+#             line, in the right margin (the "blip"): the line fetches 77-78, not 80, so
+#             that the start-of-row register (A14..A6) still advances by 576, not 640;
 #   always:   MODE 3 for part of the line sync, so that line 7 of a character row is
 #             not a "last line" and line 0 of the next row restarts from the latch.
-# SCHED_START[t] lists (us after S, mode) for the FPGA ULA.  The real ULA's schedule
-# (measured on a Ferranti) is t + 1 us, 0 when t = 0 ("Two ULAs: the schedules",
-# lead_in_index); the phase model below is the FPGA's, matched to an nvc simulation
-# of hoglet's ElectronFpga, and does not model the leak byte.
-SCHED_START = {t: ([(t, 'M1')] if t else []) for t in range(0, 8)}
-
-# Phase model ("The phase between CPU and video"): with a stalled read ending at h = S
-# (1/16 us ticks), a write '+u' us after S is first used by the video logic at
-# h = 16u + (S - 656); MODE 5 steps the address at h = 15 (mod 16), MODE 1 at h = 7
-# (mod 8).  CLK corresponds to S = 648, the FPGA's own power-up phase to 656.
-S_RANGE = range(648, 660)      # the phases every schedule must work at
-U_BLIP, U_M3, U_C = -3, 9, 15   # the line's other writes, us after S: the blip, MODE 3,
-                                # the lead-in mode (the gadgets' +15)
-HS0, HS1 = 768, 832            # the line sync (FPGA hsync_start, hsync_end)
-
-
-def _sim(s0, ws, S, upto=640, forbid=None, mode='M5', blip=None):
-    """Step a line's fetches from character s0, starting in mode, under writes ws
-    ((us after S, mode)) and, if blip is given, a switch to MODE 5 at h = blip.
-    Returns (MODE 5 steps, character reached at h = upto), or None if a MODE 5 step
-    leaves a character in forbid (relative to the row)."""
-    c, m5, k = s0, 0, 0
-    marks = sorted((16 * u + S - 656, v) for u, v in ws)
-    if blip is not None:
-        marks.append((blip, 'M5'))
-    for h in range(0, upto):
-        while k < len(marks) and marks[k][0] <= h:
-            mode = marks[k][1]
-            k += 1
-        step = (h % 16 == 15) if mode == 'M5' else (h % 8 == 7)
-        if step:
-            if mode == 'M5':
-                if forbid is not None and c in forbid:
-                    return None
-                m5 += 1
-            c += 1
-    return m5, c
-
-
-def sched_ok(t, S):
-    """Does lead-in t work at phase S?  The row register must advance by exactly 576
-    bytes, with no 40-column step from character 7 to 8 (the step that would cross
-    &8000 on the row starting at &7FC0); the line must fetch 80 - t characters and
-    reach the window's last character in the window's mode; the blip must come after
-    the window's last pixel; MODE 3 must fall inside the line sync and graphics be back
-    before it ends; and the window's-mode write must land before the window's first
-    character."""
-    ws = SCHED_START[t]
-    blip = S + 16 * U_BLIP if t == 0 else None
-    init = 'M1' if t == 0 else 'M5'
-    r = _sim(0, ws, S, forbid={7}, mode=init, blip=blip)
-    if r is None or r[1] // 8 != 9:
-        return False                 # the row register must advance by exactly 576
-    if t and r[1] != 80 - t:
-        return False
-    if _sim(0, ws, S, 8 * (WIN_C + WIN_W), mode=init, blip=blip)[1] != WIN_C + WIN_W - t:
-        return False                 # the window's characters, to its last
-    if blip is not None and blip < 8 * (WIN_C + WIN_W) + 4:
-        return False                 # the blip after the window's last pixel
-    m3 = S + 16 * U_M3               # MODE 3 inside the sync, graphics again by its end
-    if not (HS0 + 8 <= m3 <= HS1 - 8) or S + 16 * U_C < HS1 + 4:
-        return False
-    return (16 * ws[-1][0] + S - 656 < 8 * WIN_C + 4) if ws else True
-
-
-def check_schedules(report=False):
-    """Assert every schedule works at every phase in S_RANGE; return the phases at
-    which all of them do (python3 -c 'import gen; gen.check_schedules(True)')."""
-    allok = set(range(640, 672))
-    for t in SCHED_START:
-        ok = {S for S in range(640, 672) if sched_ok(t, S)}
-        allok &= ok
-        for S in S_RANGE:
-            assert S in ok, (t, S)
-        if report:
-            print(t, ''.join('.' if S in ok else 'X' for S in range(640, 672)))
-    if report:
-        print('S 640..671; all schedules work at S =', sorted(allok))
-    return allok
+# (Measured on a Ferranti ULA: docs/DESIGN.md, "The lead-in on the real ULA".)
 
 
 # ---- generated code ("The frame and the scanline loop", "Keeping the picture up to
@@ -385,22 +302,21 @@ def gen_variants():
     Parts: P, the palette line (back to backP); 2, the window (through VRET, which
     each line block sets to the next).  The window's set shares a page with VX, its
     exit block (black palette, MODE 4, then the bottom of the frame), so that VJ (the
-    gadgets' jump) changes by its low byte only."""
-    check_schedules()
+    gadgets' jump) changes by its low byte only.  u = 1 never occurs (lead_in_index)."""
 
     def wvariant(u):
         # (WATER) the window's variant u with the water's palette work, as long as the plain one.  X is this line's tail's: vav, or
         # on the waterline's tail the step table's value.  u >= 2 (the blip a no-op MW): X was stored to &FE08 by the tail; &FE09 <-
-        # T9X[X] (cyan on that line, the palette's own on every other).  u < 2 (the blip is MODE 5, X = M5 or M5+1 on the waterline's
-        # tail): on M5+1, &FE08 <- blue (and for u = 0 &FE09 <- cyan; else &FE09 <- the palette's own).  The pads take an I/O store as
+        # T9X[X] (cyan on that line, the palette's own on every other).  u = 0 (the blip is MODE 5, X = M5 or M5+1 on the waterline's
+        # tail): on M5+1, &FE08 <- blue and &FE09 <- cyan.  The pads take an I/O store as
         # 5 cycles and the lookup as 4 (T9X) or 5 (CAL_L{u}: T9X5, whose every index crosses a page), less CAL_W{u} (cal.inc: found by
         # measurement, the emulator's exit timing)
         out = [f'VS2{u}:']
         io = 5
         tab = f'.ident(.sprintf("T9X%s", .string(CAL_L{u})))' if False else None
         look = [f'\t.if\tCAL_L{u}', '\tlda\tT9X5,x', '\t.else', '\tlda\tT9X,x', '\t.endif']
-        if WBG8:        # (the water's &FE09 work gone: its stores become reads of &FE09, as long and making no write; u < 2's
-            st9 = '\tbit\tULA_PAL9'   # tag (X = M5+1 on the surface line's tail) turns colour 8 blue: vw0b8, vw1b8 = &B7)
+        if WBG8:        # (the water's &FE09 work gone: its stores become reads of &FE09, as long and making no write; u = 0's
+            st9 = '\tbit\tULA_PAL9'   # tag (X = M5+1 on the surface line's tail) turns colour 8 blue: vw0b8 = &B7)
             b8 = '$B7'
         else:
             st9 = '\tsta\tULA_PAL9'
@@ -418,9 +334,6 @@ def gen_variants():
         elif u == 0:      # 23 cycles (CAL_V20), no mode write
             out += ['\tcpx\t#M5+1', '\tbne\t:+', f'vw0b8:\tlda\t#{b8}', '\tsta\tULA_PAL8', 'vw0c9:\tlda\t#$CF', st9, '\tjmp\t:++',
                     f':\tPADN\t2', 'vw0n9:\tlda\t#$DF', st9, f'\tPADN\t{2 + io}+CAL_WN0', f':\tPADN\tCAL_V20-{11 + 2 * io}+CAL_W0']
-        elif u == 1:    # 2 before the write, 14 after
-            out += ['\tcpx\t#M5+1', '\tsta\tULA_MODE', '\tbne\t:+', f'vw1b8:\tlda\t#{b8}', '\tsta\tULA_PAL8', '\tjmp\t:++',
-                    f':\tPADN\t{4 + io}+CAL_WN1', f':\tPADN\t{14 - (7 + io)}+CAL_W1']
         elif u == 2:
             out += ['\tnop', '\tnop', '\tsta\tULA_MODE'] + look + [st9, f'\tPADN\t{16 - 2 * u - 4 - io}-CAL_L{u}+CAL_W{u}']
         elif u in (3, 4, 5):
@@ -436,18 +349,18 @@ def gen_variants():
 
     L = [HEADER, '\t.segment "VARIANTS"',
          'VX:', '\tlda\t#$FF', '\tsta\tULA_PAL8', '\tsta\tULA_PAL9', '\tlda\t#M4', '\tsta\tULA_MODE', '\tjmp\twork']
-    for u in range(9):
+    for u in US:
         L += variant('2', u, '(VRET)')
     L.append('\t.assert\t>VX = >*, error, "the window\'s variants and VX must share a page"')
     if WATER:
-        L.append('\t.export\tvw0b8, vw0c9, vw0n9, vw1b8\t\t; (the host writes its palette\'s values into their immediates)')
+        L.append('\t.export\tvw0b8, vw0c9, vw0n9\t\t; (the host writes its palette\'s values into their immediates)')
         if WCYAN:
             L.append('\t.export\tvw0br, vw0pc, vw0pb, vw0pf\t\t; (WCYAN: the host writes vw0br\'s offset, one of the three)')
         # (the palette line's variants are in the line blocks' slots (gen_loop2), and this segment keeps its old length, 269
         # bytes, so that nothing after it moves)
         L += ['\t.assert\t* - VX <= 269, error, "the window\'s variants with the water\'s work: more than the segment held"', '\t.res\tVX + 269 - *']
         return '\n'.join(L) + '\n'
-    for u in range(9):
+    for u in US:
         L += variant('P', u, 'backP')
     return '\n'.join(L) + '\n'
 
@@ -464,7 +377,7 @@ def pvariant(part, u, back):
 
 
 # ---- loop 2: the window's two gadgets and sixteen line blocks ("The loop") ----------
-VSP_SLOT = {('A', 0): 0, ('A', 1): 1, ('A', 2): 2, ('A', 3): 3, ('A', 4): 4, ('A', 5): 5, ('A', 6): 6, ('B', 0): 7, ('B', 1): 8}   # (WATER)
+VSP_SLOT = {('A', 0): 0, ('A', 2): 2, ('A', 3): 3, ('A', 4): 4, ('A', 5): 5, ('A', 6): 6, ('B', 0): 7, ('B', 1): 8}   # (WATER)
 
 
 def gen_loop2():
@@ -681,14 +594,16 @@ def table(name, vals, align=True):
 
 
 def lead_in_index():
-    """t = (WIN_C - wx) & 7 for each wx & 7, and the variant number u for each dispatch
-    table index (wx & 7) | sched: sched = 0, the FPGA ULA's schedule, u = t; sched = 8,
-    the real ULA's, u = t + 1 (its 40-column address steps half a microsecond earlier,
-    so the switch out of the 40-column mode costs a character fewer), 0 when t = 0
-    ("Two ULAs: the schedules")."""
+    """t = (WIN_C - wx) & 7 and the variant number u for each wx & 7 (the dispatch tables'
+    index): u = t + 1 (the real ULA's 40-column address steps in the first half of each
+    microsecond, so the switch out of the 40-column mode costs a character fewer), 0 when
+    t = 0 ("Horizontal fine scroll: the lead-in")."""
     tx = [(WIN_C - x) & 7 for x in range(8)]
-    ux = [(0 if tx[x] == 0 else tx[x] + 1) if real else tx[x] for real in (0, 1) for x in range(8)]
+    ux = [0 if t == 0 else t + 1 for t in tx]
     return tx, ux
+
+
+US = sorted(set(lead_in_index()[1]))   # the variants made: u = 0, 2..8
 
 
 def gen_tables():
@@ -710,7 +625,7 @@ def gen_tables():
         L.append('VSP_BY_X:\t.byte ' + ','.join(f'<VSP{u}' for u in ux))
         L.append('VSPH_BY_X:\t.byte ' + ','.join(f'>VSP{u}' for u in ux))
         L.append('VS2_BY_X:\t.byte ' + ','.join(f'<VS2{u}' for u in ux))
-        L.append('VA_BY_X:\t.byte ' + ','.join(f'${M5 if (u < 1 if WCYAN else u < 2) else MW:02X}' for u in ux))   # (WCYAN: no blip at u = 1)
+        L.append('VA_BY_X:\t.byte ' + ','.join(f'${M5 if u == 0 else MW:02X}' for u in ux))
         L.append('VC_BY_X:\t.byte ' + ','.join(f'${M7 if u else MW:02X}' for u in ux))
         L.append('CB8_BY_X:\t.byte ' + ','.join(str(8 * (WIN_C - t)) for t in tx))   # the window's first cell less the first fetched one
         L.append('\tNOCROSS\tVSP_BY_X, CB8_BY_X + 8 - VSP_BY_X')
@@ -736,17 +651,16 @@ def gen_tables():
     # rows 256..319: the two 64-entry tails share a page (indexed 0..63, no crossing)
     L += table('R576LT', [v & 255 for v in r576[256:]])
     L += table('R576HT', [v >> 8 for v in r576[256:]], align=False)
-    # the lead-in dispatch, 16 entries each by (wx & 7) | sched (lead_in_index()),
-    # fills the rest of the tails' page: the variant of each loop part, the blip's mode
-    # value (M5 when u <= 1, else MW: no change) and the lead-in write's (MW when u = 0,
-    # else mode 7)
+    # the lead-in dispatch, 8 entries each by wx & 7 (lead_in_index()), in the rest of
+    # the tails' page: the variant of each loop part, the blip's mode value (M5 when
+    # u = 0, else MW: no change) and the lead-in write's (MW when u = 0, else mode 7)
     tx, ux = lead_in_index()
     L.append('VSP_BY_X:\t.byte ' + ','.join(f'<VSP{u}' for u in ux))
     L.append('VSPH_BY_X:\t.byte ' + ','.join(f'>VSP{u}' for u in ux))
     L.append('VS2_BY_X:\t.byte ' + ','.join(f'<VS2{u}' for u in ux))   # (VJ: low byte only)
-    L.append('VA_BY_X:\t.byte ' + ','.join(f'${M5 if u < 2 else MW:02X}' for u in ux))
+    L.append('VA_BY_X:\t.byte ' + ','.join(f'${M5 if u == 0 else MW:02X}' for u in ux))
     L.append('VC_BY_X:\t.byte ' + ','.join(f'${M7 if u else MW:02X}' for u in ux))
-    L.append('\tNOCROSS\tR576LT, VC_BY_X + 16 - R576LT')
+    L.append('\tNOCROSS\tR576LT, VC_BY_X + 8 - R576LT')
     # small tables, unaligned, after the hand-written ones (segment TABLES3)
     L.append('\t.segment "TABLES3"')
     # LE[4 c + k] = 1 if notch class c is due at phase k (c <= k)

@@ -17,10 +17,10 @@ All checks run on Clock Signal's Electron core, from the fork in `emu/clk`
    lead-in").
 2. **To match the real ULA's 40-column address phase**, which probe programs on an
    issue 6 Electron with a Ferranti ULA showed to differ from the HDL (`ULA-NOTES.md`
-   15.1). This is a switch: elkh `realula 1`, elkview `--realula`. With it on, the
-   emulator reproduced the probes as photographed.
+   15.1). The emulator then reproduced the probes as photographed. (This was a switch,
+   elkh `realula 1`, until 7 December 2026; the real ULA is now the only model.)
 
-The same switch also turns on a wrap of mode value 7 at &8000 to &3000. That is what a
+The same model also wraps mode value 7 at &8000 to &3000. That is what a
 Synertek ULA does; a Ferranti ULA treats mode value 7 as plain MODE 4 and wraps to
 &5800 (`ULA-NOTES.md` 15.2). So the "real ULA" model is the Ferranti's phase with the
 Synertek's wrap, and it does not reproduce the one fault the wrap causes on a Ferranti
@@ -37,8 +37,6 @@ its start position and random-walk seed from *i*, so a given range of runs cover
 same cases every time and disjoint ranges cover new ones:
 - start positions spread over the map, including its seams;
 - the demo script on every seventh run, random walks on the rest;
-- the real-ULA model and schedule on odd runs, the FPGA model and schedule (selected
-  by pressing comma) on even ones;
 - a MODE 1 window on runs 1, 2, 5, 6, …, MODE 2 on runs 3, 4, 7, 8, … (`-s 1` or
   `-s 2` picks one mode).
 
@@ -75,7 +73,9 @@ build) nothing came closer than 9.5 µs: stores behind the beam landed at least 
 after the fetch, and stores ahead of it at least 16 µs before.
 
 **Negative controls.** The checks do catch errors. Recorded:
-- The real-ULA schedule on the FPGA model (no comma): every field wrong (300 of 300).
+- The engine's lead-in on a ULA model that steps the 40-column address half a
+  microsecond later (the FPGA's, when the emulator had it): every field wrong (300 of
+  300).
 - CLK's original start-of-row register (`rowreg old`): every field wrong, and the pad
   audit fires in every one.
 
@@ -85,8 +85,7 @@ Steps 6, 7, 9 and 10 in section 4 each record a negative control of their own.
 
 A change to the code can shift timing without making any field wrong at the phase the
 emulator models. `test/fingerprint.sh` records every &FExx access of every field, with
-its raster position, for a build that moves from the start (`MOTION=1`) in its model's
-schedule (`SCHED`), so that no key press steers it. `test/fpcompare.py` aligns two such
+its raster position, for a build that moves from the start (`MOTION=1`), so that no key press steers it. `test/fpcompare.py` aligns two such
 records and compares them field by field:
 - **picture**: the mode and palette writes from line 0 to the window's exit, which
   must be identical;
@@ -116,8 +115,9 @@ The 55-wide sibling was also simulated on the unmodified ElectronFpga HDL (nvc) 
 - FPGA schedule: phases 0–5 and 8–15 pass every field; phases 6 and 7 fail 43 of 48.
 - Real-ULA schedule at phases 6 and 7: 48 of 48.
 
-So the two schedules between them cover every phase. **No build in this repository has
-been simulated on the HDL.**
+(The engine then carried a second lead-in schedule for the FPGA's 40-column phase. It
+was removed on 7 December 2026: the engine and the emulator model the real ULA only.)
+**No build in this repository has been simulated on the HDL.**
 
 ### This repository
 
@@ -164,8 +164,27 @@ With elkh built from this tree's `emu/` (`make emu CLK_ROOT=...`, against the CL
 fork at commit 0f0a00c3b on `elk-headless`, which has the ULA sound-period and
 40-column fixes):
 - `test/soak.sh` (runs 1–8 × 20,000 fields = 160,000, both modes on both ULA
-  models): all clean; variable work ended by line 223; lock read at h 152–488;
+  models, as the soak then ran): all clean; variable work ended by line 223; lock read at h 152–488;
 - `test/soak.sh -r 16 -o 101` (16 new cases × 20,000 fields = 320,000): all clean; variable work ended by line 223; lock read at h 152–488.
+
+### The real ULA only, 7 December 2026
+
+The FPGA ULA's lead-in schedule (`sched`, the comma and full-stop keys, `SCHED`, the
+16-entry lead-in tables, variant 1) and the emulator's FPGA model (elkh `realula`,
+elkview `--realula`, the fork's `real_m5_phase` switch) were removed; the engine and
+the emulator model the real ULA only. `setup_frame`'s `ora sched` became a `bit tv`
+of the same length and time. Evidence, elkh built from this tree's `emu/` against the
+fork with the switch removed:
+- fingerprints of five trajectories in each window mode (3,000 fields each), the old
+  build on the old emulator with `realula 1` against the new build on the new one:
+  picture writes identical in every field, the fixed work's length identical in every
+  field; the lock read's issue point moves by −2 or +8 cycles in some fields, because
+  the variable work is shorter (the schedule keys and their scan are gone) and the
+  display-end poll ends at another phase: the lock absorbs it;
+- `tools/pagecheck.py`: the same crossing branches as before in the demo, the hosted
+  (world scroller) and the playfield bank's builds;
+- `test/soak.sh -n 20000 -r 8` and `-r 16 -o 9` (24 runs × 20,000 fields): all clean;
+  variable work ended by line 222; lock read at h 152–488.
 
 ## 5. Running the checks
 
@@ -190,36 +209,35 @@ To check that a change is timing-neutral, fingerprint both builds over the same
 trajectories and compare them:
 
 ```sh
-test/fingerprint.sh old.fp 1283 1280 1 1 real 4000      # OUT WX WY SEED TRAJ MODEL FIELDS
+test/fingerprint.sh old.fp 1283 1280 1 1 4000           # OUT WX WY SEED TRAJ FIELDS
 # ... change the code ...
-test/fingerprint.sh new.fp 1283 1280 1 1 real 4000
+test/fingerprint.sh new.fp 1283 1280 1 1 4000
 python3 test/fpcompare.py old.fp new.fp
 python3 test/fpmarkers.py new.fp                         # the fixed work's sections
 ```
 
-`MODEL` is `real` or `fpga`; `SCRMODE=2` in the environment fingerprints a MODE 2
-build. DESIGN.md, "Timing discipline and calibration", describes how to retune the
+`SCRMODE=2` in the environment fingerprints a MODE 2 build. DESIGN.md, "Timing discipline and calibration", describes how to retune the
 calibration constants from these measurements.
 
 ## 6. What is not yet known
 
 - **This build has not run on a real Electron.** Neither the leak byte kept zero
   (step 9) nor the single-read lock (step 10) has been tried on hardware. The 57- and
-  56-wide builds before them ran on 21 November 2026, on the real ULA's schedule, on a
+  56-wide builds before them ran on 21 November 2026, on the real ULA's lead-in, on a
   machine whose ULA type was not recorded: the picture locked and scrolled, no
   misplaced line or character was reported, and a mid-line write to &FE07 showed
   RAM[&7E07] (`ULA-NOTES.md` 15.4), which this build keeps black. The probe discs the
-  real schedule was derived from also ran, on an issue 6 machine with a Ferranti ULA.
+  lead-in's timing was derived from also ran, on an issue 6 machine with a Ferranti ULA.
 - **Ferranti ULAs and the row at &7FC0.** On a Ferranti ULA, mode value 7 is plain
-  MODE 4, which wraps at &8000 to &5800. With the real schedule's 8 µs lead-in (t = 7),
+  MODE 4, which wraps at &8000 to &5800. With the 8 µs lead-in (t = 7),
   the ring row that starts at &7FC0 takes its eighth 40-column step across &8000, so
   the window's character row on that ring row shows the wrong bytes whenever t = 7.
-  The engine does not avoid this yet. The emulator's real-ULA model has the Synertek's
+  The engine does not avoid this yet. The emulator's ULA has the Synertek's
   wrap to &3000 and does not show it; in an emulator build with a MODE 4 lead-in (what
   a Ferranti does with mode value 7) it affected about 1.5% of fields on random walks,
   always exactly that one character row (8 lines) at t = 7. The soak, as it stands,
   cannot catch it.
-- **Synertek ULAs and the phase.** The real schedule's half-microsecond phase was
+- **Synertek ULAs and the phase.** The real ULA's 40-column address phase was
   measured on a Ferranti ULA only. Whether Synertek ULAs step the 40-column address
   the same way has not been measured. Earlier logic-analyser captures found Ferranti
   and Synertek ULAs within 1–2 ticks of each other in sync, display end, RTC and field
@@ -231,17 +249,16 @@ calibration constants from these measurements.
   - whether writes to pages &FC and &FD, which the ULA also stretches to 1 MHz, take a
     slot too (they would show &7Cxx and &7Dxx);
   - how many of the leaked byte's pixels show.
-- **The CPU/video phase.** On an FPGA ULA it varies from power-up to power-up
-  (DESIGN.md, "The window loop and the lead-in"), and between them the two schedules
-  cover every phase in simulation of the 55-wide sibling. On a real ULA it has been
-  seen on one machine only. The single-read lock's margin (about 12 µs early, 7 µs late) was measured
+- **The CPU/video phase.** On a real ULA it has been seen on one machine only. The single-read lock's margin (about 12 µs early, 7 µs late) was measured
   at the one phase the emulator models.
-- **Other ULAs.** The replacements (JamSoft, budgie's) have not been tried. The JamSoft
-  design's address phase matches the FPGA's.
+- **Other ULAs.** The replacements (FPGA, JamSoft, budgie's) are not supported where
+  they differ from the real chip; the FPGA's and JamSoft's 40-column address phase
+  does. Such differences are to be fixed in the replacements.
 
 If it misbehaves on hardware, note what you see. Each symptom points at a different
 assumption:
-- the picture torn into vertical bars: try the other schedule;
+- the picture torn into vertical bars: a ULA whose 40-column address phase is not the
+  real chip's (DESIGN.md, "The lead-in on the real ULA, and mode value 7");
 - one character row (8 lines) wrong, at one horizontal position in eight: the
   Ferranti's mode value 7 and the row at &7FC0;
 - a thin bar the height of the window in the left margin, moving with the scroll: the

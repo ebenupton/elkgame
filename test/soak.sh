@@ -3,8 +3,7 @@
 #
 # The demo's regression test: RUNS soak runs (test/soak1.sh) of FIELDS fields each,
 # JOBS at a time.  Run i (counting from FIRST) starts from a map position and seed
-# derived from i; odd runs use the real ULA model, even runs the FPGA model; runs
-# 1, 2, 5, 6, ... have a MODE 1 window and 3, 4, 7, 8, ... a MODE 2 one (-s 1 or
+# derived from i; runs 1, 2, 5, 6, ... have a MODE 1 window and 3, 4, 7, 8, ... a MODE 2 one (-s 1 or
 # -s 2: that mode only); every seventh run follows the demo script, the rest are
 # random walks.  So a given -o/-r covers the same cases every time, and disjoint
 # ranges cover new ones.
@@ -30,10 +29,9 @@ while [ "$i" -lt $((O + R)) ]; do
 	SEED=$(( (i * 104729) % 65535 + 1 ))
 	WX=$(( (i * 977 + 331) % 2560 ))
 	WY=$(( ((i * 1409 + 613) % 1280) * 2 ))
-	if [ $((i % 2)) = 1 ]; then M=real; else M=fpga; fi
 	if [ $((i % 7)) = 0 ]; then T=0; else T=1; fi
 	if [ -n "$SM" ]; then S=$SM; else S=$(( (((i - 1) >> 1) & 1) + 1 )); fi
-	echo "r$i $WX $WY $SEED $T $M $N $S"
+	echo "r$i $WX $WY $SEED $T $N $S"
 	i=$((i + 1))
 done | xargs -P "$J" -L 1 "$HERE/soak1.sh" | tee "$LOG"
 RUNS=$(grep -c . "$LOG")

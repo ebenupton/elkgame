@@ -1,6 +1,8 @@
 // elkh: a headless Acorn Electron, driven by a command script, that runs the scroll
 // demo's checks.  The machine is Clock Signal's Electron from the elk-headless fork
-// (machine.hpp); see emu/README.md.
+// (machine.hpp); see emu/README.md.  The ULA is the real one's: the Ferranti's 40-column
+// address phase, together with the Synertek's mode-7 wrap to &3000 (so the Ferranti's
+// &7FC0 row failure, DESIGN.md "The lead-in on the real ULA", is not reproduced).
 //
 // Usage: elkh [--rompath DIR] [--media FILE] COMMAND...
 //   --rompath DIR   where the ROMs are (os.rom, basic.rom; also DIR/Electron); default "."
@@ -32,14 +34,6 @@
 //   iolog N FILE           run N fields, appending every &FExx access of each to FILE, a
 //                          line each ("field line h R|W FExx value", fields counted from
 //                          0): the timing fingerprint (test/fingerprint.sh)
-//   realula 0|1            the ULA model: 1 is the real-ULA switch (real_m5_phase): the
-//                          Ferranti's 40-column address phase, half a microsecond earlier,
-//                          together with the Synertek's mode-7 wrap to &3000; 0 (the
-//                          default; any value but "1") is the FPGA/JamSoft phase, with mode
-//                          value 7 wrapping to &5800.  Neither setting is one real chip: a
-//                          Ferranti wraps mode 7 to &5800 with the early phase, so the
-//                          Ferranti &7FC0 row failure (DESIGN.md, "Two ULAs: the
-//                          schedules") is not reproduced
 //   rowreg old|new         the start-of-row register: "new" (the default) keeps address
 //                          bits 14..6, as the hardware does; anything else, every bit, as
 //                          upstream CLK does
@@ -426,7 +420,6 @@ int main(int argc, char **argv) {
 		}
 		else if(cmd == "dump") { need(1); dump(m, args[++i]); }
 		else if(cmd == "iolog") { need(2); const int n = std::atoi(args[++i].c_str()); iolog(m, n, args[++i]); }
-		else if(cmd == "realula") { need(1); Electron::VideoOutput::real_m5_phase = args[++i] == "1"; }
 		else if(cmd == "rowreg") { need(1); Electron::VideoOutput::row_register_14_6 = args[++i] == "new"; }
 		else if(cmd == "soak") {
 			need(5);

@@ -5,7 +5,7 @@
 ; graphics mode, so display end comes at line 255, and a 40-column one, so main RAM is
 ; uncontended.  In order:
 ;   variable length (must end before line 255):
-;     the field parity, the schedule keys, the keyboard (kbd.s), the trajectory
+;     the field parity, the keyboard (kbd.s), the trajectory
 ;     (logic.s), the vertical step's plan (notch.s: vstep); then a poll for display
 ;     end, which absorbs the variation;
 ;   fixed length (calibrated in cal.inc, every path padded to the same time):
@@ -93,19 +93,7 @@ work_demo:
 	lda	bank
 	ora	#$30			; clear RTC and display end; keep the bank
 	sta	ULA_PAGE
-	; the schedule: comma selects the FPGA ULA's lead-ins (sched = 0), full stop the
-	; real ULA's (sched = 8), on the key's press
-	lda	KEYS
-	eor	kprev			; newly pressed
-	and	KEYS
-	tax
-	lda	KEYS
-	sta	kprev
-	lda	sched
-	and	SCHKEEP,x
-	ora	SCHSET,x
-	sta	sched
-	jsr	KBD			; the keys, for the next field's logic and schedule
+	jsr	KBD			; the keys, for the next field's logic
 	.if	.not HOSTBUF
 	jsr	logic			; this field's dy, and hnew: the commit two fields on
 	jsr	vstep

@@ -65,12 +65,13 @@ The program makes no OS calls once it has started.
 |---|---|
 | SPACE | start and stop the motion: the demo script, or the random walk in a `TRAJ=1` build |
 | cursor keys, or Z X : / | one step a press, with the motion on or off: a column across, or two scanlines up or down |
-| full stop | the real ULA's lead-in schedule (the default) |
-| comma | the FPGA ULA's lead-in schedule ([ElectronFpga](https://github.com/hoglet67/ElectronFpga) and designs that share its timing) |
 
-The two schedules differ by half a microsecond in when the ULA's address counter steps
-in a 40-column mode, which moves every line of the window by a character. If the
-picture is torn into vertical bars, try the other schedule.
+The engine's timing is the real ULA's: its lead-in assumes the ULA's address counter
+steps in the first half of each microsecond in a 40-column mode, as a Ferranti ULA's
+does. A replacement ULA that steps it half a microsecond later (the
+[ElectronFpga](https://github.com/hoglet67/ElectronFpga) design, for one) moves every
+line of the window by a character and tears the picture into vertical bars; such
+differences are to be fixed in the replacement, not here.
 
 ## Hardware notes
 
@@ -88,14 +89,13 @@ in `docs/DESIGN.md`, "Known limitations and open questions".
   one of &FE07's mirrors (&FE17 … &FEF7) instead, whose slot shows &7E17 … &7EF7, and
   pick one whose byte is zero. That the leaked byte follows the mirror has not yet been
   tested.
-- **Ferranti and Synertek ULAs differ in mode value 7.** The real-ULA schedule's
-  lead-in uses the undocumented mode value 7 (&FE07 bits 3–5 = 7), which fetches like
+- **Ferranti and Synertek ULAs differ in mode value 7.** The lead-in uses the undocumented mode value 7 (&FE07 bits 3–5 = 7), which fetches like
   MODE 4. On a Synertek ULA it wraps the address at &8000 to &3000, inside the screen;
-  on a Ferranti ULA it is plain MODE 4 and wraps to &5800. The longest lead-in (t = 7
-  on the real schedule) crosses &8000 on the ring row that starts at &7FC0. So **on a
+  on a Ferranti ULA it is plain MODE 4 and wraps to &5800. The longest lead-in (t = 7)
+  crosses &8000 on the ring row that starts at &7FC0. So **on a
   Ferranti ULA, the window's character row whose ring row starts at &7FC0 is displayed
   wrongly whenever t = 7.** The engine does not avoid this yet. The emulator's
-  real-ULA model has the Synertek's wrap, so it does not show the fault.
+  ULA has the Synertek's wrap, so it does not show the fault.
 
 ## Building
 
@@ -117,7 +117,6 @@ Build options, passed as `make NAME=VALUE` (defaults in `src/init.s`):
 | `TRAJ` | 0 | 0: the demo script; 1: a random walk |
 | `SEED` | &ACE1 | the random walk's seed |
 | `MOTION` | 0 | 1: moving from the start (else SPACE starts it) |
-| `SCHED` | 8 | the schedule at start: 8 the real ULA's, 0 the FPGA's |
 | `SCRMODE` | 1 | the window's mode, 1 or 2 (read by `tools/gen.py`) |
 
 For example `make one SCRMODE=2 BUILD=build/rw TRAJ=1 SEED=4321`.
@@ -133,7 +132,7 @@ headless, for the checks. `emu/README.md` describes both.
 ```sh
 git submodule update --init      # emu/clk: the CLK fork
 make emu                         # build-emu/elkh and build-emu/elkview
-make run_mode1                   # the MODE 1 build in elkview, real-ULA model
+make run_mode1                   # the MODE 1 build in elkview
 make run_mode2                   # the MODE 2 build
 ```
 
@@ -149,9 +148,8 @@ Hardware notes).
 
 The display engine is complete for the test cards. It is checked in the emulator field
 by field: every window pixel against a model of the pattern, the raster lock, the
-deadlines and stray stores, on random trajectories and the demo script, on both ULA
-models and both window modes. The current build passed 16 runs of 20,000 fields
-clean; `docs/VERIFICATION.md` has the history and the evidence for each step.
+deadlines and stray stores, on random trajectories and the demo script, in both window
+modes. The current build passed 24 runs of 20,000 fields clean; `docs/VERIFICATION.md` has the history and the evidence for each step.
 
 On a real Electron, the 57- and 56-wide builds before the leak-byte fix ran, and showed
 the leak. The current build, with &7E07 kept zero and the single-read raster lock, has

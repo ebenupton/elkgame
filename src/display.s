@@ -126,13 +126,12 @@ setup_frame:
 	ror	a
 	and	#$E0
 	sta	fe02v
-	; the lead-in, by (wx & 7) | sched (0: the FPGA ULA's schedule, 8: the real ULA's):
-	; the palette line's variant and the window's, the blip's mode value and the
-	; lead-in mode value
+	; the lead-in, by wx & 7: the palette line's variant and the window's, the blip's
+	; mode value and the lead-in mode value
 	lda	wx
 	and	#7
-	ora	sched
 	tax
+	bit	tv			; (4 cycles, 3 bytes: the fixed work's length and layout kept)
 	lda	VSP_BY_X,x
 	sta	VVECP
 	lda	VSPH_BY_X,x
